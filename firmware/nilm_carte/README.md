@@ -36,7 +36,8 @@ Test : `python -m unittest tests.test_nilm_flux_c` (le code C donne les mêmes m
 
 Ouvrir une connexion NB-IoT (TLS et MQTT) coûte bien plus de données que les messages eux-mêmes. Le [budget de données](../../docs/budget_donnees_sim.md) a retenu **une connexion par heure qui envoie les 4 mesures ensemble** (22 % du forfait avec la reprise de session TLS). `envoi_groupe` le fait :
 
-- `envoi_mesure()` : le message de 15 minutes (`nilm/maison/etat`) est mis en file ; quand 4 mesures attendent, la carte se connecte et les envoie, dans l'ordre, un PUBLISH par message ;
+- `envoi_mesure()` : le message de 15 minutes (`nilm/maison/etat`) est mis en file ; quand 4 mesures attendent, la carte se connecte et les envoie, dans l'ordre, un PUBLISH par message. `envoi_cadence()` change ce nombre : `MESURES_PAR_CONNEXION 1` dans `appli_nilm.h` donne une connexion toutes les 15 minutes, pour la démo et la journée de mesure (un ordre de Home Assistant arrive alors en 15 minutes au plus au lieu d'une heure) ;
+- `envoi_etat()` : le niveau de la batterie (`nilm/maison/batterie`, `hhmm;NN;M`, voir [`protocole_messages.md`](../../docs/protocole_messages.md)) est gardé à part, remplacé chaque minute par le plus récent, et publié en dernier dans chaque connexion. Il n'ouvre jamais de connexion à lui seul. S'il n'a pas pu partir, il est gardé pour la connexion suivante ;
 - `envoi_urgent()` : une confirmation de relais (`nilm/maison/cmd/<appareil>/etat`, plus tard une alerte) part tout de suite ; la connexion emporte aussi les mesures en attente. Un message reçu et confirmé pendant une connexion part dans la même connexion ;
 - si le réseau manque (ouverture ou publication ratée), les messages non publiés restent en file, et la carte réessaie au message suivant (au plus tard 15 minutes après) ;
 - la file garde 16 messages (4 h de mesures) : au-delà, le plus ancien est jeté et compté (`envoi.perdus`) ;
@@ -51,12 +52,13 @@ MQTT nilm/maison/etat 1415;0;0;0;0;200
 MQTT nilm/maison/etat 1430;0;0;0;0;200
 MQTT nilm/maison/etat 1445;0;0;0;0;200
 MQTT nilm/maison/etat 1500;0;0;0;0;200
-CONNEXION fermee (4 messages)
+MQTT nilm/maison/batterie 1721;10;0
+CONNEXION fermee (5 messages)
 ```
 
 Le pilote du ST87M01 (partie B) n'aura qu'à les remplacer : connexion au broker, `AT#MQTTPUB`, déconnexion. Dans le projet CubeIDE `tic_test`, copier `envoi_groupe.c` et `envoi_groupe.h` à côté de `appli_nilm.c`.
 
-Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, message urgent, réseau absent puis revenu, publication ratée au milieu, file pleine, messages trop longs, confirmation pendant une connexion). Le programme complet compilé sur PC est vérifié par `tests.test_pilotage_c`.
+Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, message urgent, réseau absent puis revenu, publication ratée au milieu, file pleine, messages trop longs, confirmation pendant une connexion, cadence d'un quart d'heure, niveau de la batterie en fin de connexion). Le programme complet compilé sur PC est vérifié par `tests.test_pilotage_c` (dont le niveau de la batterie heure par heure et la cadence de démo).
 
 ## Générer le modèle pour le Cortex-M55
 
@@ -91,6 +93,7 @@ Avec `--accel 60`, le simulateur envoie la moyenne de chaque minute UK-DALE (une
 | `SOURCE_PUISSANCE` | `SOURCE_TIC` (défaut) | NILM alimenté par les trames TIC (simulateur ou Linky) |
 | | `SOURCE_VI` | NILM alimenté par la mesure de la carte ; une ligne `VI hhmm U=… I=… P=… S=… fp=…` par minute ; une trame TIC éventuelle remet l'horloge à l'heure |
 | `CAPTEURS_REELS` | 0 (défaut) / 1 | Volts sur le connecteur (GBF) / coefficients de la pince SCT-013 (22 Ω) et de l'adaptateur 230 V → 9 V (pont 100 kΩ / 8,2 kΩ) |
+| `MESURES_PAR_CONNEXION` | 4 (défaut) / 1 | Une connexion NB-IoT par heure, au quotidien (22 % du forfait) / une toutes les 15 minutes, pour la démo et la journée de mesure |
 | `DEPART_HORODATE` | `"H261105000000"` | Heure de départ en mode V/I tant que l'heure n'est pas connue |
 
 ### NILM sur le NPU dans le programme complet (`NILM_SUR_NPU 1`)

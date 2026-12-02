@@ -49,7 +49,7 @@ volatile int32_t minute_actuelle = -1;   /* heure de la carte : TIC, ou mesure V
 static int32_t minute_pilotee = -1;
 static char ligne_rx[96];                /* essais sur PC : lignes « MQTT <topic> <message> » reçues */
 static uint8_t ligne_rx_n;
-envoi_groupe_t envoi;                    /* file des messages MQTT, une connexion par heure (envoi_groupe.h) */
+envoi_groupe_t envoi;                    /* file des messages MQTT, une connexion par heure par défaut (envoi_groupe.h) */
 
 /* ------------------------------------------------------------------ envoi */
 /* Un seul point de sortie : aujourd'hui le port du ST-LINK (PC), demain la liaison vers le ST87M01. */
@@ -60,7 +60,8 @@ static void envoyer_message(const char *ligne)
 }
 
 /* Publication d'un message urgent (confirmation d'un relais) : connexion tout de suite, qui emporte aussi
-   les mesures en attente. Les mesures de 15 minutes passent par envoi_mesure() (une connexion par heure). */
+   les mesures en attente. Les mesures de 15 minutes passent par envoi_mesure() (une connexion par heure par
+   défaut, MESURES_PAR_CONNEXION) ; le niveau de la batterie par envoi_etat() (à chaque connexion). */
 static void publier(const char *topic, const char *message)
 {
   envoi_urgent(&envoi, topic, message);
@@ -139,6 +140,13 @@ static void piloter(void)
   uint32_t change = pilotage_evaluer(&pil, minute_actuelle);
   minute_pilotee = minute_actuelle;
   int hh = (int)((minute_actuelle % 1440) / 60), mm = (int)(minute_actuelle % 60);
+  {
+    /* niveau de la batterie, « hhmm;NN;M » (heure, %, mode 0 repos / 1 charge / 2 décharge) : gardé à jour chaque
+       minute, publié sur nilm/maison/batterie à la prochaine connexion (sans en ouvrir une) */
+    char etat[48];                         /* 9 ou 10 caractères ; marge pour l'avertissement de troncature de gcc */
+    snprintf(etat, sizeof etat, "%02d%02d;%02d;%u", hh, mm, bv_pourcent(&bv), (unsigned)(pil.batterie % 3));
+    envoi_etat(&envoi, "nilm/maison/batterie", etat);
+  }
   for (int a = 0; a < PILOTAGE_NB_APPAREILS; a++)
   {
     if (!(change & (1u << a))) continue;
@@ -266,6 +274,7 @@ static const envoi_liaison_t LIAISON = { liaison_ouvrir, liaison_publier, liaiso
 void appli_init(void)
 {
   envoi_init(&envoi, &LIAISON);
+  envoi_cadence(&envoi, MESURES_PAR_CONNEXION);
   tic_init(&tic);
   mesure_init(&mes, 4000, K_V, K_I, 60);
   nilm_flux_init(&nilm);

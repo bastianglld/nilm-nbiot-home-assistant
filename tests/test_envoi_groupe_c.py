@@ -1,6 +1,6 @@
 """Compile l'envoi groupé de la carte (firmware/nilm_carte/envoi_groupe.c) et vérifie quand la carte se connecte :
-une connexion pour 4 mesures (une heure), tout de suite pour un message urgent, messages gardés si le réseau
-manque, file bornée."""
+une connexion pour 4 mesures (une heure) ou pour chaque mesure (démo), tout de suite pour un message urgent,
+messages gardés si le réseau manque, file bornée, dernier état (batterie) publié en fin de connexion."""
 import ctypes
 import shutil
 import subprocess
@@ -14,6 +14,7 @@ CONNEXIONS, ECHECS, PUBLIES, PERDUS, REFUSES = range(5)
 CAPACITE = 16
 ETAT = "nilm/maison/etat"
 CONFIRMATION = "nilm/maison/cmd/chauffe_eau/etat"
+BATTERIE = "nilm/maison/batterie"
 
 OUVRIR = ctypes.CFUNCTYPE(ctypes.c_int)
 PUBLIER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_char_p, ctypes.c_char_p)
@@ -78,9 +79,10 @@ class EnvoiGroupe(unittest.TestCase):
         lib.eg_taille.restype = ctypes.c_size_t
         lib.eg_compteur.restype = ctypes.c_uint32
         lib.envoi_init.argtypes = [ctypes.c_void_p, ctypes.POINTER(Liaison)]
-        for f in (lib.envoi_mesure, lib.envoi_urgent):
+        for f in (lib.envoi_mesure, lib.envoi_urgent, lib.envoi_etat):
             f.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
         lib.envoi_vider.argtypes = [ctypes.c_void_p]
+        lib.envoi_cadence.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
 
     def setUp(self):
         self.module = FauxModule()
@@ -92,6 +94,9 @@ class EnvoiGroupe(unittest.TestCase):
 
     def urgent(self, message, topic=CONFIRMATION):
         return self.lib.envoi_urgent(self.e, topic.encode(), message.encode())
+
+    def etat(self, message, topic=BATTERIE):
+        return self.lib.envoi_etat(self.e, topic.encode(), message.encode())
 
     def compteur(self, i):
         return self.lib.eg_compteur(self.e, i)
@@ -214,6 +219,88 @@ class EnvoiGroupe(unittest.TestCase):
     def test_vider_file_vide(self):
         self.assertEqual(self.lib.envoi_vider(self.e), 0)
         self.assertEqual(self.module.journal, [("ouvrir",), ("fermer", 0)])
+
+    # ---------------------------------------------------------------- cadence (démo : une connexion par quart d'heure)
+    def test_cadence_par_defaut_une_heure(self):
+        self.assertEqual(self.lib.eg_mesures_par_connexion(self.e), 4)
+
+    def test_cadence_quart_d_heure(self):
+        self.lib.envoi_cadence(self.e, 1)
+        for k in range(8):
+            self.mesure(self.quart(k))
+        self.assertEqual(self.module.connexions(), [[self.quart(k)] for k in range(8)])
+
+    def test_cadence_bornee(self):
+        self.lib.envoi_cadence(self.e, 0)
+        self.assertEqual(self.lib.eg_mesures_par_connexion(self.e), 1)
+        self.lib.envoi_cadence(self.e, 200)
+        self.assertEqual(self.lib.eg_mesures_par_connexion(self.e), CAPACITE)
+
+    def test_cadence_changee_en_cours(self):
+        """Passage en mode démo avec 2 mesures en file : elles partent avec la mesure suivante."""
+        for k in range(2):
+            self.mesure(self.quart(k))
+        self.lib.envoi_cadence(self.e, 1)
+        self.assertEqual(self.module.journal, [])
+        self.mesure(self.quart(2))
+        self.assertEqual(self.module.connexions(), [[self.quart(k) for k in range(3)]])
+
+    # ---------------------------------------------------------------- dernier état (nilm/maison/batterie)
+    def test_etat_n_ouvre_pas_de_connexion(self):
+        self.assertEqual(self.etat("0700;70;2"), OK)
+        self.assertEqual((self.module.journal, self.lib.eg_etat_a_publier(self.e)), ([], 1))
+
+    def test_etat_en_fin_de_connexion_une_seule_fois(self):
+        self.etat("0700;70;2")
+        for k in range(4):
+            self.mesure(self.quart(k))
+        self.assertEqual(self.module.journal, [("ouvrir",)] + [("publier", ETAT, self.quart(k)) for k in range(4)]
+                         + [("publier", BATTERIE, "0700;70;2"), ("fermer", 5)])
+        self.assertEqual(self.compteur(PUBLIES), 5)
+        for k in range(4, 8):                                       # pas de nouvel état : rien à renvoyer
+            self.mesure(self.quart(k))
+        self.assertEqual(self.module.connexions()[1], [self.quart(k) for k in range(4, 8)])
+
+    def test_etat_seul_le_plus_recent(self):
+        self.etat("0700;70;2")
+        self.etat("0701;69;2")
+        self.urgent("ON")
+        self.assertEqual(self.module.connexions(), [["ON", "0701;69;2"]])
+
+    def test_etat_garde_si_publication_ratee(self):
+        self.etat("0700;70;2")
+        self.module.publications_ok = 4                             # les 4 mesures passent, pas l'état
+        for k in range(4):
+            self.mesure(self.quart(k))
+        self.assertEqual(self.module.journal[-1], ("fermer", 4))
+        self.assertEqual((self.compteur(ECHECS), self.lib.eg_etat_a_publier(self.e), self.en_file()), (1, 1, 0))
+        self.module.publications_ok = None
+        self.urgent("ON")
+        self.assertEqual(self.module.connexions()[1], ["ON", "0700;70;2"])
+
+    def test_etat_pas_envoye_si_la_file_echoue(self):
+        self.etat("0700;70;2")
+        self.module.publications_ok = 2
+        for k in range(4):
+            self.mesure(self.quart(k))
+        self.assertEqual(self.module.connexions(), [[self.quart(0), self.quart(1)]])
+        self.assertEqual(self.lib.eg_etat_a_publier(self.e), 1)
+
+    def test_ordre_recu_pendant_la_publication_de_l_etat(self):
+        """Un ordre reçu pendant la publication de l'état est confirmé dans la même connexion."""
+        self.etat("0700;70;2")
+        self.module.pendant_publication = lambda: self.urgent("ON")
+        self.lib.envoi_vider(self.e)
+        self.assertEqual(self.module.connexions(), [["0700;70;2", "ON"]])
+        self.assertEqual((self.compteur(CONNEXIONS), self.en_file()), (1, 0))
+
+    def test_etat_trop_long_refuse(self):
+        self.etat("0700;70;2")
+        self.assertEqual(self.etat("x" * 51), REFUSE)
+        self.assertEqual(self.etat("0700;70;2", topic=""), REFUSE)
+        self.assertEqual(self.compteur(REFUSES), 2)
+        self.lib.envoi_vider(self.e)
+        self.assertEqual(self.module.connexions(), [["0700;70;2"]])  # l'état précédent est gardé
 
 
 if __name__ == "__main__":
