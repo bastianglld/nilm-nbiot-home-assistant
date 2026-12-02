@@ -1,0 +1,19 @@
+# Change tout seul le tarif (input_select.tarif_en_cours) à 6 h et à 22 h, comme Tempo.
+# Le délestage existant (« Délestage selon le tarif ») réagit ensuite comme avant.
+# Import : Paramètres > Automatisations > Créer > ⋮ > Modifier en YAML > tout remplacer > Enregistrer.
+alias: Tarif automatique (Tempo)
+description: Passe en heures pleines à 6 h et en heures creuses à 22 h
+mode: single
+triggers:
+  - trigger: time
+    at: "06:00:00"
+  - trigger: time
+    at: "22:00:00"
+  - trigger: homeassistant
+    event: start
+actions:
+  - action: input_select.select_option
+    target:
+      entity_id: input_select.tarif_en_cours
+    data:
+      option: "{{ 'Heures creuses' if now().hour >= 22 or now().hour < 6 else 'Heures pleines' }}"

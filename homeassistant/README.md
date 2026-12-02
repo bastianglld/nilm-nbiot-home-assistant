@@ -104,9 +104,20 @@ Home Assistant affiche l'état réel ◄── confirmation de la carte ◄─�
    - `input_boolean.pilotage_automatique` : permet à l'utilisateur de reprendre la main à tout moment.
 2. [`delestage-tarif.yaml`](automatisations/delestage-tarif.yaml) : l'automatisation (Paramètres > Automatisations > Créer > ⋮ > Modifier en YAML). Si le pilotage automatique est activé, elle éteint les deux relais en heures pleines et les rallume en heures creuses. Elle se relance aussi quand on réactive le pilotage, pour remettre les relais dans le bon état.
 
-Pour l'instant, le **tarif est simulé** par la liste déroulante. À terme, il viendra du compteur Linky (sortie **TIC**, champ `PTEC`, voir [`../docs/interface_tic.md`](../docs/interface_tic.md)). Seule la source change : l'automatisation reste la même.
+3. **Tarif automatique (Tempo)** : [`configuration/tarif-tempo.yaml`](configuration/tarif-tempo.yaml) (à coller à la fin de `configuration.yaml`) et l'automatisation [`tarif-automatique-tempo.yaml`](automatisations/tarif-automatique-tempo.yaml). Home Assistant lit la couleur du jour et du lendemain sur `api-couleur-tempo.fr` (la même source que l'EMS, sans compte), et l'automatisation passe la liste déroulante en *Heures pleines* à 6 h et en *Heures creuses* à 22 h. Le délestage ci-dessus réagit comme avant.
 
-**Tester sans la carte** : passer le tarif sur *Heures pleines*, vérifier dans MQTT Explorer (broker cloud) que `OFF` part sur `nilm/maison/cmd/chauffe_eau`, puis jouer la carte en publiant `OFF` sur `nilm/maison/cmd/chauffe_eau/etat` avec le compte `simulateur`. L'interrupteur passe à « éteint » dans Home Assistant.
+| Entité | Rôle |
+|---|---|
+| `sensor.tempo_couleur_jour`, `sensor.tempo_couleur_demain` | Bleu, Blanc ou Rouge (demain : publié vers 11 h) |
+| `sensor.tempo_couleur_en_cours` | La journée Tempo va de 6 h à 6 h : avant 6 h, garde la couleur de la veille |
+| `sensor.tempo_periode` | Heures creuses (22 h - 6 h) ou heures pleines |
+| `sensor.prix_electricite` | Prix TTC du moment en €/kWh, mêmes prix que l'EMS. À choisir dans le panneau Énergie (« Utiliser une entité avec le prix actuel ») pour avoir le coût en euros. |
+
+La liste déroulante reste modifiable à la main pour les essais. À terme, le tarif et la couleur viendront du compteur Linky (sortie **TIC**, champs `PTEC` et couleur du lendemain, voir [`../docs/interface_tic.md`](../docs/interface_tic.md)) : seule la source change, les automatisations restent les mêmes. Testé le 2 décembre 2026 (jour blanc, 0,1921 €/kWh en heures pleines).
+
+**Tester sans la carte** : passer le tarif sur *Heures pleines*, vérifier dans MQTT Explorer (broker cloud) que `OFF` part sur `nilm/maison/cmd/chauffe_eau`, puis jouer la carte en publiant `OFF` sur `nilm/maison/cmd/chauffe_eau/etat` avec le compte `simulateur`. L'interrupteur passe à « éteint » dans Home Assistant. Encore plus simple, depuis Home Assistant lui-même (broker local) : Outils de développement > Actions > `mqtt.publish`, topic `nilm/maison/cmd/chauffe_eau/etat`, message `ON` ou `OFF`.
+
+Tant que la carte n'a rien confirmé, l'interrupteur affiche « Inconnu » et la tuile montre deux boutons au lieu d'un interrupteur. Après un clic, la position demandée s'affiche en gris jusqu'à la confirmation (au prochain réveil de la carte).
 
 ## 4. Conseils de l'EMS en notification
 
@@ -123,13 +134,17 @@ Dashboard « Projet NILM », organisé en une vue d'accueil et une sous-vue par 
 
 | Fichier | Contenu |
 |---|---|
-| `vue-accueil.yaml` | Consommation et coût du jour, répartition par pièce, par appareil sur 7 jours, eau, dernières 24 h, frigo en direct |
+| `vue-accueil.yaml` | Consommation et coût du jour, **commandes** (chauffe-eau, radiateur, pilotage automatique, tarif, couleur Tempo et prix, boîtier connecté, conseils de l'EMS), répartition par pièce, par appareil sur 7 jours, eau, dernières 24 h, frigo en direct |
 | `sous-vue-cuisine.yaml` | Frigo, four, lave-vaisselle (électricité et eau) |
 | `sous-vue-salon.yaml` | TV, console |
 | `sous-vue-chambre.yaml` | Chauffage |
 | `sous-vue-salle-de-bain.yaml` | Lave-linge, sèche-serviette (électricité et eau) |
 
 Import : dans le dashboard, ⋮ > Modifier > ajouter une vue > ⋮ > *Modifier en YAML* > coller le fichier.
+
+> Pour remplacer tout un tableau de bord dans l'éditeur de configuration brute, faire **Ctrl+A** puis **Suppr** avant de coller : coller un bloc au milieu du texte décale les retraits (« bad indentation of a mapping entry »).
+
+La section **Commandes** n'utilise que des cartes natives (`tile`, `markdown`) : chaque tuile bascule allumé / éteint d'un appui et s'allume en cyan quand l'appareil est en marche.
 
 Choix pour garder un dashboard fluide :
 
@@ -141,6 +156,7 @@ Les vues ont été construites sur une **maison de démonstration** (appareils e
 
 ## 6. Configuration générale (`configuration/`)
 
+- [`tarif-tempo.yaml`](configuration/tarif-tempo.yaml) : couleur Tempo et prix du moment (voir section 3).
 - [`recorder.yaml`](configuration/recorder.yaml) : à ajouter dans `configuration.yaml`. Réduit les écritures en base (toutes les 30 s), garde 7 jours d'historique détaillé (les statistiques long terme du panneau Énergie sont conservées) et active le dossier des thèmes.
 - [`themes/nilm_neon.yaml`](configuration/themes/nilm_neon.yaml) : thème sombre du dashboard, à copier dans `/config/themes/`, puis à choisir dans le profil utilisateur.
 
@@ -154,7 +170,7 @@ Les vues ont été construites sur une **maison de démonstration** (appareils e
 ## Suite prévue
 
 - Brancher la vraie carte à la place du simulateur.
-- Lire le tarif réel depuis le compteur Linky.
+- Lire le tarif réel depuis le compteur Linky (aujourd'hui : couleur Tempo par API et heures creuses par l'heure).
 - Piloter les relais depuis l'iPhone avec Siri, via l'intégration **HomeKit Bridge** de Home Assistant.
 - Afficher le niveau et le mode de la batterie virtuelle de la carte (topic `nilm/maison/batterie` proposé, format à valider).
 - Faire une sauvegarde complète (`.tar`) après chaque séance de travail sur la machine virtuelle de Home Assistant.
