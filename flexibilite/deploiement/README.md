@@ -28,7 +28,7 @@ sudo bash ~/flexibilite/deploiement/installer-ems.sh
 
 Le script affiche l'état de l'enregistreur et la date des prochains plannings et analyses. Pour une mise à jour : recopier le dossier et relancer le script (l'historique, les prix et les réglages sont gardés). Pour changer d'offre : modifier `/etc/ems/ems.env`.
 
-**Sur le VPS de l'équipe, sans SSH.** La clé SSH du VPS est perdue : tout passe par le portail Azure, *Exécuter la commande* (RunShellScript). Mathieu y a installé l'EMS le 12 novembre avec un script autonome qui embarque le dossier `flexibilite/` à la place du `scp`. Les vérifications se font de la même façon avec [`verifier-ems.sh`](../../cloud/broker-vps/maintenance/verifier-ems.sh) et [`verifier-enregistreur.sh`](../../cloud/broker-vps/maintenance/verifier-enregistreur.sh) (voir [`../../cloud/README.md`](../../cloud/README.md)).
+**Sur le VPS de l'équipe, sans SSH.** La clé SSH du VPS est perdue : tout passe par le portail Azure, *Exécuter la commande* (RunShellScript). Mathieu y a installé l'EMS le 12 novembre avec un script autonome à la place du `scp` : [`installer-ems-azure.sh`](../../cloud/broker-vps/maintenance/installer-ems-azure.sh) (il télécharge aujourd'hui `flexibilite/` depuis la branche `main` du dépôt ; relancé, il sert aussi de mise à jour). Les vérifications se font de la même façon avec [`verifier-ems.sh`](../../cloud/broker-vps/maintenance/verifier-ems.sh) et [`verifier-enregistreur.sh`](../../cloud/broker-vps/maintenance/verifier-enregistreur.sh) (voir [`../../cloud/README.md`](../../cloud/README.md)).
 
 ## Vérifier que tout marche, sans la carte
 

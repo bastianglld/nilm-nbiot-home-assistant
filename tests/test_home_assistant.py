@@ -16,7 +16,7 @@ import nilm_simulateur as sim  # noqa: E402
 import ems_serveur as ems  # noqa: E402
 
 DECOUVERTE = RACINE / "homeassistant" / "mqtt-discovery"
-TOPICS_PROTOCOLE = {"nilm/maison/etat", "nilm/maison/dispo", "nilm/maison/conseils"}
+TOPICS_PROTOCOLE = {"nilm/maison/etat", "nilm/maison/dispo", "nilm/maison/conseils", "nilm/maison/batterie"}
 
 
 class Simulateur(unittest.TestCase):
@@ -86,6 +86,7 @@ class DroitsBroker(unittest.TestCase):
         d = self.lire_acl(RACINE / "cloud" / "broker-vps" / "acl")
         self.assertIn(("read", "nilm/maison/cmd/+"), d["module_nbiot"])
         self.assertIn(("write", "nilm/maison/cmd/+/etat"), d["module_nbiot"])
+        self.assertIn(("write", "nilm/maison/batterie"), d["module_nbiot"])
         self.assertIn(("write", "nilm/maison/cmd/plan"), d["ems"])
         self.assertIn(("write", "nilm/maison/conseils"), d["ems"])
         self.assertIn(("read", "nilm/maison/etat"), d["ems"])

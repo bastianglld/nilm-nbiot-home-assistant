@@ -79,6 +79,7 @@ Chaque valeur est l'énergie **du quart d'heure** en Wh, pas un compteur qui aug
 | `nilm_frigo_puissance.json` | puissance moyenne du frigo = Wh × 4 (W) ; « indisponible » après 30 min sans message |
 | `nilm_boitier_connecte.json` | carte connectée ou non (`nilm/maison/dispo`) |
 | `nilm_ems_conseils.json` | nombre de conseils de l'EMS, avec la liste complète et le gain total en attributs |
+| `nilm_batterie_niveau.json`, `nilm_batterie_mode.json` | niveau (%) et mode (repos, charge, décharge) de la batterie virtuelle de la carte, lus sur `nilm/maison/batterie` (`hhmm;NN;M`, état actuel, sans retard) ; « indisponible » après 2 h sans message |
 
 Pour le panneau Énergie : Paramètres > Tableaux de bord > Énergie > *Consommation du réseau* = « Énergie totale » de *Maison (NILM)*, et *Appareils individuels* = chaque « Énergie estimée ».
 
@@ -115,7 +116,7 @@ Home Assistant affiche l'état réel ◄── confirmation de la carte ◄─�
 
 La liste déroulante reste modifiable à la main pour les essais. À terme, le tarif et la couleur viendront du compteur Linky (sortie **TIC**, champs `PTEC` et couleur du lendemain, voir [`../docs/interface_tic.md`](../docs/interface_tic.md)) : seule la source change, les automatisations restent les mêmes. Testé le 2 décembre 2026 (jour blanc, 0,1921 €/kWh en heures pleines).
 
-**Tester sans la carte** : passer le tarif sur *Heures pleines*, vérifier dans MQTT Explorer (broker cloud) que `OFF` part sur `nilm/maison/cmd/chauffe_eau`, puis jouer la carte en publiant `OFF` sur `nilm/maison/cmd/chauffe_eau/etat` avec le compte `simulateur`. L'interrupteur passe à « éteint » dans Home Assistant. Encore plus simple, depuis Home Assistant lui-même (broker local) : Outils de développement > Actions > `mqtt.publish`, topic `nilm/maison/cmd/chauffe_eau/etat`, message `ON` ou `OFF`.
+**Tester sans la carte** : passer le tarif sur *Heures pleines*, vérifier dans MQTT Explorer (broker cloud) que `OFF` part sur `nilm/maison/cmd/chauffe_eau`, puis jouer la carte en publiant `OFF` sur `nilm/maison/cmd/chauffe_eau/etat` avec le compte `simulateur`. L'interrupteur passe à « éteint » dans Home Assistant. Pour la batterie : publier `0700;70;2` sur `nilm/maison/batterie` donne Niveau 70 % et Mode « décharge ». Encore plus simple, depuis Home Assistant lui-même (broker local) : Outils de développement > Actions > `mqtt.publish`, topic `nilm/maison/cmd/chauffe_eau/etat`, message `ON` ou `OFF`.
 
 Tant que la carte n'a rien confirmé, l'interrupteur affiche « Inconnu » et la tuile montre deux boutons au lieu d'un interrupteur. Après un clic, la position demandée s'affiche en gris jusqu'à la confirmation (au prochain réveil de la carte).
 
@@ -134,7 +135,7 @@ Dashboard « Projet NILM », organisé en une vue d'accueil et une sous-vue par 
 
 | Fichier | Contenu |
 |---|---|
-| `vue-accueil.yaml` | Consommation et coût du jour, **commandes** (chauffe-eau, radiateur, pilotage automatique, tarif, couleur Tempo et prix, boîtier connecté, conseils de l'EMS), répartition par pièce, par appareil sur 7 jours, eau, dernières 24 h, frigo en direct |
+| `vue-accueil.yaml` | Consommation et coût du jour, **commandes** (chauffe-eau, radiateur, pilotage automatique, tarif, couleur Tempo et prix, batterie, boîtier connecté, conseils de l'EMS), répartition par pièce, par appareil sur 7 jours, eau, dernières 24 h, frigo en direct |
 | `sous-vue-cuisine.yaml` | Frigo, four, lave-vaisselle (électricité et eau) |
 | `sous-vue-salon.yaml` | TV, console |
 | `sous-vue-chambre.yaml` | Chauffage |
@@ -172,5 +173,4 @@ Les vues ont été construites sur une **maison de démonstration** (appareils e
 - Brancher la vraie carte à la place du simulateur.
 - Lire le tarif réel depuis le compteur Linky (aujourd'hui : couleur Tempo par API et heures creuses par l'heure).
 - Piloter les relais depuis l'iPhone avec Siri, via l'intégration **HomeKit Bridge** de Home Assistant.
-- Afficher le niveau et le mode de la batterie virtuelle de la carte (topic `nilm/maison/batterie` proposé, format à valider).
 - Faire une sauvegarde complète (`.tar`) après chaque séance de travail sur la machine virtuelle de Home Assistant.

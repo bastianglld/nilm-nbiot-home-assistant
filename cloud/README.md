@@ -47,10 +47,10 @@ Ils reprennent le tableau de [`../docs/protocole_messages.md`](../docs/protocole
 
 | Compte | Peut écrire | Peut lire |
 |---|---|---|
-| `module_nbiot` (carte) | `nilm/maison/etat`, `nilm/maison/dispo`, `nilm/maison/cmd/+/etat` | `nilm/maison/cmd/+` (planning et ordres) |
+| `module_nbiot` (carte) | `nilm/maison/etat`, `nilm/maison/dispo`, `nilm/maison/cmd/+/etat`, `nilm/maison/batterie` | `nilm/maison/cmd/+` (planning et ordres) |
 | `ems` | `nilm/maison/cmd/plan`, `nilm/maison/conseils` | `nilm/maison/etat` |
 | `homeassistant` | `nilm/maison/cmd/+` (ordres), `homeassistant/#` (découverte) | `nilm/#`, `homeassistant/#` |
-| `simulateur` | `nilm/maison/etat`, `nilm/maison/dispo`, `nilm/maison/cmd/+/etat`, `homeassistant/#` | rien |
+| `simulateur` | `nilm/maison/etat`, `nilm/maison/dispo`, `nilm/maison/cmd/+/etat`, `nilm/maison/batterie`, `homeassistant/#` | rien |
 
 Le compte `simulateur` sert pendant les tests. Il sera supprimé quand la carte fonctionnera.
 
@@ -120,6 +120,7 @@ Tout peut se faire depuis le portail Azure : **VM > Exécuter la commande > RunS
 |---|---|---|
 | `menage-1-logs-et-mdp-homeassistant.sh` | après les essais | retire `log_type all` (journal de débogage), change le mot de passe `homeassistant`, affiche les ports 1883 / 8883 / 8884. Reporter ensuite le mot de passe dans le pont de Home Assistant. |
 | `menage-2-fermer-1883-et-mdp-module.sh` | quand la carte marche sur 8884 | remet le 1883 sur `127.0.0.1`, change le mot de passe `module_nbiot`. Refuse de tourner si le 8884 n'existe pas. Supprimer ensuite la règle Azure du 1883. |
+| `installer-ems-azure.sh` | première installation ou mise à jour de l'EMS | crée le compte `ems` du broker (mot de passe aléatoire rangé dans `/etc/ems/ems.env`), télécharge `flexibilite/` depuis la branche `main` du dépôt et lance `flexibilite/deploiement/installer-ems.sh`, puis force un premier planning. Relançable : ce qui existe est gardé. |
 | `verifier-ems.sh` | à tout moment | services et timers de l'EMS, planning du lendemain calculé et publié tout de suite, ligne exacte publiée, prix en cache, fin de l'historique. |
 | `verifier-enregistreur.sh` | après une mesure de test | journal de l'enregistreur et dernières lignes de `/opt/ems/historique.csv`. |
 
@@ -137,6 +138,7 @@ Les scripts n'affichent que les nouveaux mots de passe qu'ils génèrent : à no
 | 26 nov. | Chaîne complète : ordre OFF depuis Home Assistant → carte à sa reconnexion → confirmation `cmd/chauffe_eau/etat` → Home Assistant | OK (confirmation 17 s après la reconnexion) |
 | 27 nov. | TLS de la carte : 8883 refusé (IP vs nom), 8884 avec CA privée | OK sur 8884 |
 | 2 déc. | Ménage étape 1 (journal, mot de passe `homeassistant`), pont reconfiguré | OK |
+| 2 déc. | Ménage étape 2 : 1883 limité à `127.0.0.1`, règle Azure supprimée, mot de passe `module_nbiot` changé (la carte est en TLS sur 8884 depuis le 27/11) | OK |
 | 2 déc. | EMS de bout en bout sur le VPS : planning forcé `0312;W;000003;002AAAAAA005;22;22` (Tempo blanc, couleur téléchargée depuis le serveur), mesure de test enregistrée dans l'historique | OK |
 
 ## Tester en local avec Docker
