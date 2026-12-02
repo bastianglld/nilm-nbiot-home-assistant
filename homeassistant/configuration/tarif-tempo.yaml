@@ -1,0 +1,58 @@
+# Tarif Tempo automatique : à coller à la fin de /config/configuration.yaml
+# (si configuration.yaml contient déjà une ligne "template:" ou "rest:", ajouter les éléments sous la clé existante au lieu de la répéter).
+# Source : api-couleur-tempo.fr, la même que l'EMS (sans compte ni clé).
+# Prix TTC 2025 (€/kWh), les mêmes que l'EMS : à mettre à jour si EDF change ses tarifs.
+
+rest:
+  - resource: https://www.api-couleur-tempo.fr/api/jourTempo/today
+    scan_interval: 1800
+    sensor:
+      - name: Tempo couleur jour
+        unique_id: tempo_couleur_jour
+        icon: mdi:palette
+        value_template: >-
+          {{ {1: 'Bleu', 2: 'Blanc', 3: 'Rouge'}.get(value_json.codeJour | int(0), 'Inconnue') }}
+  - resource: https://www.api-couleur-tempo.fr/api/jourTempo/tomorrow
+    scan_interval: 1800
+    sensor:
+      - name: Tempo couleur demain
+        unique_id: tempo_couleur_demain
+        icon: mdi:palette-outline
+        value_template: >-
+          {{ {1: 'Bleu', 2: 'Blanc', 3: 'Rouge'}.get(value_json.codeJour | int(0), 'Pas encore publiée') }}
+
+template:
+  # Une journée Tempo va de 6 h à 6 h le lendemain : entre minuit et 6 h, on garde la couleur de la veille.
+  # Ce capteur ne change donc qu'à 6 h (ou au démarrage de Home Assistant après 6 h).
+  - triggers:
+      - trigger: time
+        at: "06:00:30"
+      - trigger: homeassistant
+        event: start
+      - trigger: state
+        entity_id: sensor.tempo_couleur_jour
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ now().hour >= 6 and states('sensor.tempo_couleur_jour') in ['Bleu', 'Blanc', 'Rouge'] }}
+    sensor:
+      - name: Tempo couleur en cours
+        unique_id: tempo_couleur_en_cours
+        icon: mdi:palette
+        state: "{{ states('sensor.tempo_couleur_jour') }}"
+
+  - sensor:
+      - name: Tempo periode
+        unique_id: tempo_periode
+        icon: mdi:clock-time-four-outline
+        state: "{{ 'Heures creuses' if now().hour >= 22 or now().hour < 6 else 'Heures pleines' }}"
+      - name: Prix electricite
+        unique_id: prix_electricite
+        unit_of_measurement: EUR/kWh
+        icon: mdi:currency-eur
+        state: >-
+          {% set prix = {'Bleu': [0.1356, 0.1654], 'Blanc': [0.1536, 0.1921], 'Rouge': [0.1615, 0.7295]} %}
+          {% set c = states('sensor.tempo_couleur_en_cours') %}
+          {% set hc = now().hour >= 22 or now().hour < 6 %}
+          {% if c in prix %}{{ prix[c][0] if hc else prix[c][1] }}{% else %}{{ none }}{% endif %}
+        availability: "{{ states('sensor.tempo_couleur_en_cours') in ['Bleu', 'Blanc', 'Rouge'] }}"

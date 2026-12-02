@@ -98,6 +98,86 @@ sections:
       columns: 6
       rows: 2
 - type: grid
+  column_span: 3
+  cards:
+  - type: heading
+    heading: Commandes
+    icon: mdi:gesture-tap-button
+  - type: tile
+    entity: switch.chauffe_eau_relais
+    name: Chauffe-eau
+    icon: mdi:water-boiler
+    color: cyan
+    vertical: true
+    tap_action:
+      action: toggle
+    features:
+    - type: toggle
+    grid_options:
+      columns: 4
+      rows: 3
+  - type: tile
+    entity: switch.radiateur_chambre_relais
+    name: Radiateur chambre
+    icon: mdi:radiator
+    color: cyan
+    vertical: true
+    tap_action:
+      action: toggle
+    features:
+    - type: toggle
+    grid_options:
+      columns: 4
+      rows: 3
+  - type: tile
+    entity: input_boolean.pilotage_automatique
+    name: Pilotage auto
+    icon: mdi:robot
+    color: cyan
+    vertical: true
+    tap_action:
+      action: toggle
+    features:
+    - type: toggle
+    grid_options:
+      columns: 4
+      rows: 3
+  - type: tile
+    entity: input_select.tarif_en_cours
+    name: Tarif
+    icon: mdi:cash-clock
+    color: amber
+    features:
+    - type: select-options
+    grid_options:
+      columns: 6
+      rows: 2
+  - type: markdown
+    title: Tarif Tempo
+    content: '{% set e = {''Bleu'': ''🔵'', ''Blanc'': ''⚪'', ''Rouge'': ''🔴''} %} {% set c = states(''sensor.tempo_couleur_en_cours'') %} {% set d = states(''sensor.tempo_couleur_demain'') %} {% set p = states(''sensor.prix_electricite'') %}
+
+      **Aujourd''hui** : {{ e.get(c, ''❔'') }} {{ c }} · {{ states(''sensor.tempo_periode'') }}
+
+      **Prix actuel** : {{ (p | float(0) * 100) | round(2) if p not in [''unknown'', ''unavailable''] else ''?'' }} c€/kWh
+
+      **Demain** : {{ e.get(d, ''❔'') }} {{ d }}{% if d == ''Rouge'' %} : jour cher, éviter les gros appareils en heures pleines{% endif %}'
+    grid_options:
+      columns: 6
+  - type: tile
+    entity: binary_sensor.maison_nilm_boitier_connecte
+    name: Boîtier NB-IoT
+    color: green
+    grid_options:
+      columns: 6
+      rows: 2
+  - type: markdown
+    title: Conseils de l'EMS
+    content: '{% set c = state_attr(''sensor.ems_conseils'', ''conseils'') %} {% if c %}{% for x in c[:3] %}**{{ x.titre }}** : {{ x.texte }}
+
+      {% endfor %}Gain possible : **{{ state_attr(''sensor.ems_conseils'', ''gain_total_eur_an'') }} €/an** {% else %}Pas encore de conseils (analyse chaque lundi à 8 h).{% endif %}'
+    grid_options:
+      columns: 12
+- type: grid
   cards:
   - type: heading
     heading: Par pièce (jour)
