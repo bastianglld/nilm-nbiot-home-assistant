@@ -125,3 +125,45 @@ Le chauffe-eau est représenté par une LED alimentée **à travers le contact d
 ```
 
 Rien sur NC2. Si la LED reste éteinte : vérifier la valeur de la résistance (220 Ω = rouge, rouge, marron ; une 22 kΩ, rouge, rouge, orange, éteint presque la LED) et que la résistance est bien sur NO2 (5 V seulement quand le relais est collé). Essai du 25 novembre conforme : la LED externe suit la LED rouge de la carte.
+
+## Nuit simulée avec la batterie virtuelle et la jauge (27 novembre et 2 décembre 2026)
+
+Programme `tic_test` complet (NILM sur le NPU, relais Grove, jauge de 5 LED sur D2 à D6), en `SOURCE_TIC`. Simulateur à 2 trames par seconde et une minute simulée par trame, soit environ 30 secondes réelles par heure simulée :
+
+```bash
+python3 simulateur_tic.py envoyer --port /dev/tty.usbmodem102 --8n1 --retour --puissance 800 \
+    --debut "2026-01-20 23:00:00" --periode 0.5 --accel 120 --nb 700 \
+    --mqtt "50 nilm/maison/cmd/plan 2101;R;C00003;0002AAAAA005;22;22"
+```
+
+| Heure simulée | Carte | Jauge |
+|---|---|---|
+| 23:00 | secours : chauffe-eau et chauffage ON, batterie au repos | 50 % (3/5) |
+| 23:50 | `RECU nilm/maison/cmd/plan : planning ok` | |
+| 00:00 | `BATTERIE 0000 charge` : relais 1 collé (LED « CH » de la plaque) | |
+| 00:25 | | 71 % (4/5) |
+| 00:50 | | 90 % (5/5) |
+| 02:00 | `RELAIS 0200 chauffe_eau OFF (plan)` (relais 2, LED « CE »), `BATTERIE 0200 repos` | |
+| 06:00 | `BATTERIE 0600 decharge` | |
+| 06:36 | | 90 % (4/5) |
+| 07:48 | | 70 % (3/5) |
+| 09:01 | | 50 % (2/5) |
+| 10:13 | | 30 % (1/5) |
+
+Conforme le 27 novembre, et identique au chiffre près le 2 décembre. Les mesures partent par paquets de 4 (une connexion par heure) et le NILM calcule en 6,0 ms.
+
+La ligne `JAUGE` ne donne le pourcentage qu'au moment où une LED change : la batterie est en fait pleine (100 %) vers 1 h, et la décharge s'arrête à la réserve de 0,5 kWh (10 %, une LED allumée) vers 11 h 30. Les messages NILM sont datés environ 2 h 25 avant l'heure des trames (première fenêtre à 01:15, dernière à 08:15 pour une fin vers 10:40) : c'est le retard voulu du modèle, qui regarde 272 minutes ([`../nilm_carte/README.md`](../nilm_carte/README.md)).
+
+### Avec le vrai planning de l'EMS (2 décembre 2026)
+
+Planning publié par l'EMS installé sur le VPS, lancé à la main pendant la séance avec Mathieu : `0312;W;000003;002AAAAAA005;22;22`. Il prévoit pour le 3 décembre, jour blanc, le chauffe-eau de 0 h à 2 h et la batterie en charge de 0 h à 2 h, au repos de 2 h à 6 h, en décharge de 6 h à 19 h. Le simulateur le transmet à la carte à la place du module NB-IoT :
+
+```bash
+python3 simulateur_tic.py envoyer --port /dev/tty.usbmodem102 --8n1 --retour --puissance 800 \
+    --debut "2026-12-02 23:00:00" --periode 0.5 --accel 120 --nb 1250 \
+    --mqtt "50 nilm/maison/cmd/plan 0312;W;000003;002AAAAAA005;22;22"
+```
+
+Conforme : secours à 23:00, `planning ok`, `BATTERIE 0000 charge`, `RELAIS 0200 chauffe_eau OFF (plan)`, `BATTERIE 0200 repos`, `BATTERIE 0600 decharge`, puis **`BATTERIE 1900 repos`**. La fin de décharge à 19 h (17 h dans le planning d'essai) montre que la carte applique bien le planning de l'EMS. La chaîne EMS → broker → carte → relais est validée, sauf le module NB-IoT.
+
+La carte n'avait pas été redémarrée depuis l'essai précédent et en avait gardé l'état : batterie à environ 23 % au départ (d'où 31 % (2/5) à 00:09 et 90 % (5/5) à 01:24), une mesure NILM restée en file envoyée avec la première confirmation, pas de lignes `DEMARRAGE`. Appuyer sur RESET avant un essai pour repartir de zéro ; la carte est prête une quinzaine de secondes après.

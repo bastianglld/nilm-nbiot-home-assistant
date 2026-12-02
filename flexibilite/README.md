@@ -62,10 +62,15 @@ Les règles simples atteignent 74 à 84 % de l'économie maximale calculée par 
 
 ![Profils de journées trouvés par l'analyse](../docs/figures/profils_journees.png)
 
+## Sur le serveur
+
+L'EMS tourne sur le VPS depuis le 12 novembre 2026 ([`deploiement/`](deploiement/)). Le 2 décembre, premier planning calculé sur le serveur avec Mathieu : prix Tempo téléchargés depuis le serveur, planning `0312;W;000003;002AAAAAA005;22;22` publié, puis appliqué par la carte (transmis par le simulateur à la place du module NB-IoT, voir [`../firmware/pilotage/README.md`](../firmware/pilotage/README.md)).
+
 ## Ce qui reste à faire
 
-- Installer l'EMS sur le VPS avec Mathieu ([`deploiement/`](deploiement/)) et vérifier le téléchargement des prix depuis le serveur.
-- Valider avec Merveil le décodage du message de planning sur la carte et la commande du relais.
+- Recevoir le planning par le module NB-IoT avec Merveil : décodage et relais déjà validés sur la carte le 2 décembre.
+- Tester les prix spot depuis le serveur (offre Dynamique) : le planning du VPS est en Tempo.
+- Remplir l'historique avec les vraies mesures de la carte : l'analyse du lundi attend 7 jours de mesures pour publier des conseils.
 - Estimer l'état de la cuve à minuit avec une vraie mesure (fixé à 60 % pour l'instant).
 - Ajouter les radiateurs et le chauffe-eau au NILM, ou les mesurer directement, pour des conseils plus complets.
 
