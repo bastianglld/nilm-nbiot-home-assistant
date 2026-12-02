@@ -19,7 +19,7 @@ Choix retenu : une petite machine virtuelle **Ubuntu 24.04** sur **Microsoft Azu
                                     Internet
   Carte NB-IoT ──── mesures, état des relais ───►  ┌───────────────────────────┐
                ◄─── planning, ordres ON/OFF ─────  │  VPS Azure                │
-                                       TLS 8883    │  Broker Mosquitto         │
+                                  TLS 8884 (IP)    │  Broker Mosquitto         │
                                                    │  (comptes + ACL + TLS)    │
   Home Assistant ── connexion sortante ──────────► │  EMS (planning, conseils) │
   (maison)                             TLS 8883    └───────────────────────────┘
@@ -35,10 +35,11 @@ Plan B si le VPS n'est plus disponible : un broker gratuit HiveMQ Cloud, avec la
 | **Pas d'accès anonyme** (`allow_anonymous false`) | Seuls les clients qui ont un compte peuvent se connecter. |
 | **Un compte par client** : `homeassistant`, `module_nbiot`, `ems`, `simulateur` | Si un mot de passe fuite, on ne change que celui-là. |
 | **ACL** : liste des droits par compte | Chaque compte ne lit et n'écrit que ses propres topics. La carte, par exemple, ne peut ni publier de planning ni piloter un autre appareil. |
-| **Port 1883 (non chiffré) limité au serveur lui-même** (`127.0.0.1`) | Utilisé seulement par l'EMS et pour les tests. Il n'est pas joignable depuis Internet. |
+| **Port 8884 réservé à la carte** : TLS avec une autorité (CA) privée ECDSA P-256 et l'adresse IP du serveur dans le certificat | Le ST87M01 ne se connecte que par adresse IP : il refuse le certificat Let's Encrypt du 8883, établi pour le nom DNS. Voir [TLS de la carte](#tls-de-la-carte-port-8884). |
+| **Port 1883 (non chiffré) limité au serveur lui-même** (`127.0.0.1`) | Utilisé seulement par l'EMS et pour les tests. Il n'est pas joignable depuis Internet. Il a été ouvert temporairement pour les premiers essais de la carte ; [`maintenance/menage-2-fermer-1883-et-mdp-module.sh`](broker-vps/maintenance/menage-2-fermer-1883-et-mdp-module.sh) le referme. |
 | **Mots de passe aléatoires** générés par le script, jamais écrits dans le dépôt | Le `.gitignore` empêche de versionner mots de passe, clés et certificats. |
 
-Le certificat Let's Encrypt est signé par l'autorité **ISRG Root X1** : c'est ce certificat racine qu'il faut charger dans le ST87M01 pour qu'il vérifie le serveur.
+Le certificat Let's Encrypt du 8883 est en ECDSA P-256 (TLS 1.3). La chaîne envoyée fait 4 certificats (serveur ← YE2 ← ISRG Root YE ← ISRG Root X2 ← ISRG Root X1) : un client qui connaît ISRG Root X1 ou X2 la valide. La carte, elle, utilise le port 8884 et la CA privée (un seul certificat, poignée de main plus légère en NB-IoT).
 
 ## Droits des comptes (ACL)
 
@@ -59,6 +60,8 @@ Le compte `simulateur` sert pendant les tests. Il sera supprimé quand la carte 
 |---|---|
 | [`broker-vps/installer-broker.sh`](broker-vps/installer-broker.sh) | Installe et configure tout le broker sur un serveur Ubuntu neuf, en une commande. |
 | [`broker-vps/acl`](broker-vps/acl) | Les droits de chaque compte (le script installe exactement ce fichier). |
+| [`broker-vps/ajouter-tls-module-8884.sh`](broker-vps/ajouter-tls-module-8884.sh) | Ajoute le port TLS 8884 de la carte (CA privée, IP dans le certificat). |
+| [`broker-vps/maintenance/`](broker-vps/maintenance/) | Scripts d'administration : ménage de sécurité après les essais, vérification de l'EMS. |
 | [`broker-local-docker/`](broker-local-docker/) | Le même broker sur un PC avec Docker, pour tester sans serveur. |
 | [`simulateur/nilm_simulateur.py`](simulateur/nilm_simulateur.py) | Joue le rôle de la carte : envoie de fausses mesures pour tester toute la chaîne. |
 
@@ -86,6 +89,55 @@ mosquitto_sub -h mon-broker.exemple.com -p 8883 --capath /etc/ssl/certs \
 ```
 
 Pour un test graphique, **MQTT Explorer** fonctionne aussi : port 8883, « Encryption (tls) » et « Validate certificate » activés.
+
+## TLS de la carte (port 8884)
+
+Premier essai TLS de la carte sur le 8883 (27 novembre) : le module reçoit le certificat mais le refuse (`+CME ERROR: 3113`, vérification X.509 en échec), même avec ISRG Root X2 ou Root YE comme CA et l'horloge à l'heure. Cause : `AT#MQTTCONNECT` n'accepte qu'une adresse IP, que le module compare au nom DNS du certificat.
+
+Solution retenue (plutôt que TLS-PSK, qui impose TLS 1.2 et une clé partagée) : un second port, **8884**, avec une petite autorité privée.
+
+```bash
+sudo bash broker-vps/ajouter-tls-module-8884.sh IP_PUBLIQUE NOM_DNS
+```
+
+Le script :
+
+1. crée une CA privée ECDSA P-256 (10 ans), une seule fois ; sa clé privée ne quitte pas le serveur (`/etc/mosquitto/certs-module/`) ;
+2. émet le certificat du broker (3 ans) avec `IP:<ip>` et `DNS:<nom>` dans le SAN ;
+3. ajoute `listener 8884` à Mosquitto (mêmes comptes et mêmes ACL) et redémarre ;
+4. vérifie la poignée de main en local et affiche la CA publique, à charger dans le module (`AT#TLSCERTADD`).
+
+Il faut aussi ouvrir le port 8884 (TCP entrant) dans le groupe de sécurité réseau Azure. Résultat : TLS validé sur la carte le 27 novembre (voir `firmware/`, tests du ST87M01). Home Assistant reste sur le 8883 et Let's Encrypt.
+
+## Administrer le serveur sans SSH
+
+Tout peut se faire depuis le portail Azure : **VM > Exécuter la commande > RunShellScript**, en collant le contenu d'un script. Deux pièges :
+
+- RunShellScript lance `sh` : chaque script commence par `#!/bin/bash`, sinon certaines commandes échouent ;
+- il n'accepte pas d'argument : remplir les variables en tête du script avant de le coller.
+
+| Script ([`broker-vps/maintenance/`](broker-vps/maintenance/)) | Quand | Ce qu'il fait |
+|---|---|---|
+| `menage-1-logs-et-mdp-homeassistant.sh` | après les essais | retire `log_type all` (journal de débogage), change le mot de passe `homeassistant`, affiche les ports 1883 / 8883 / 8884. Reporter ensuite le mot de passe dans le pont de Home Assistant. |
+| `menage-2-fermer-1883-et-mdp-module.sh` | quand la carte marche sur 8884 | remet le 1883 sur `127.0.0.1`, change le mot de passe `module_nbiot`. Refuse de tourner si le 8884 n'existe pas. Supprimer ensuite la règle Azure du 1883. |
+| `verifier-ems.sh` | à tout moment | services et timers de l'EMS, planning du lendemain calculé et publié tout de suite, ligne exacte publiée, prix en cache, fin de l'historique. |
+| `verifier-enregistreur.sh` | après une mesure de test | journal de l'enregistreur et dernières lignes de `/opt/ems/historique.csv`. |
+
+Les scripts n'affichent que les nouveaux mots de passe qu'ils génèrent : à noter tout de suite, à transmettre en direct.
+
+## Essais réalisés
+
+| Date | Essai | Résultat |
+|---|---|---|
+| 22 oct. | Broker TLS 8883 depuis le Wi-Fi de l'université et la 4G d'un téléphone | OK |
+| 4 nov. | Pont Home Assistant ↔ VPS, commande des relais depuis Home Assistant | OK dans les deux sens |
+| 12 nov. | EMS installé sur le VPS (compte `ems`, timers planning 13 h 30 et analyse lundi 8 h) | OK, premier planning Tempo publié |
+| 20 nov. | Carte (ST87M01) → VPS en clair sur 1883 : connexion, mesure de 18 octets en QoS 1, ordres reçus | OK après correction du mot de passe et des `;` dans la commande AT |
+| 25 nov. | Ordres vers la carte | livrés (QoS 1) mais lus seulement quand la carte publie ; réglage corrigé ensuite côté carte |
+| 26 nov. | Chaîne complète : ordre OFF depuis Home Assistant → carte à sa reconnexion → confirmation `cmd/chauffe_eau/etat` → Home Assistant | OK (confirmation 17 s après la reconnexion) |
+| 27 nov. | TLS de la carte : 8883 refusé (IP vs nom), 8884 avec CA privée | OK sur 8884 |
+| 2 déc. | Ménage étape 1 (journal, mot de passe `homeassistant`), pont reconfiguré | OK |
+| 2 déc. | EMS de bout en bout sur le VPS : planning forcé `0312;W;000003;002AAAAAA005;22;22` (Tempo blanc, couleur téléchargée depuis le serveur), mesure de test enregistrée dans l'historique | OK |
 
 ## Tester en local avec Docker
 

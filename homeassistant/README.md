@@ -50,6 +50,10 @@ Installation :
 
 Si le journal indique que `ca-certificates.crt` est introuvable, remplacer la ligne `bridge_cafile` par `bridge_capath /etc/ssl/certs`.
 
+Pour modifier le fichier plus tard (nouveau mot de passe, nouveau topic) : add-on **Terminal & SSH**, puis `nano /share/mosquitto/pont-vps.conf`, et redémarrer l'add-on Mosquitto.
+
+> **Piège à la restauration d'une sauvegarde** : la restauration d'une sauvegarde complète sur une nouvelle machine ne propose pas toujours le dossier `/share`. Le fichier du pont manque alors, et l'add-on Mosquitto s'arrête au démarrage (`Unable to open include_dir '/share/mosquitto'`). Il suffit de recréer `/share/mosquitto/pont-vps.conf` (Terminal & SSH) puis de redémarrer l'add-on.
+
 ## 2. Les capteurs et relais (`mqtt-discovery/`)
 
 Plutôt que d'écrire chaque capteur à la main, on utilise **MQTT Discovery** : on publie un petit JSON de description sur `homeassistant/<type>/<unique_id>/config` (avec *retain*, pour qu'il survive aux redémarrages), et Home Assistant crée l'entité tout seul.
@@ -152,3 +156,5 @@ Les vues ont été construites sur une **maison de démonstration** (appareils e
 - Brancher la vraie carte à la place du simulateur.
 - Lire le tarif réel depuis le compteur Linky.
 - Piloter les relais depuis l'iPhone avec Siri, via l'intégration **HomeKit Bridge** de Home Assistant.
+- Afficher le niveau et le mode de la batterie virtuelle de la carte (topic `nilm/maison/batterie` proposé, format à valider).
+- Faire une sauvegarde complète (`.tar`) après chaque séance de travail sur la machine virtuelle de Home Assistant.
