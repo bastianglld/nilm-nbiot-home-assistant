@@ -1,6 +1,6 @@
 # EMS côté serveur : planning selon le prix et profils d'usage
 
-Partie C du projet (Bastian Guilloud). [`ems_serveur.py`](ems_serveur.py) est le programme qui tourne sur le serveur, à côté du broker MQTT et de Home Assistant. Il reprend dans un seul module les études des [semaines 8, 9 et 10](../nilm/README.md#les-notebooks-semaine-par-semaine).
+Partie C du projet (Bastian Guilloud). [`ems_serveur.py`](ems_serveur.py) est le programme qui tourne sur le serveur, à côté du broker MQTT et de Home Assistant. Il reprend dans un seul module les études des [semaines 8, 9 et 10](../nilm/README.md#les-notebooks-semaine-par-semaine). Présentation pour le rapport, sans jargon : [`../docs/rapport/volet_flexibilite.md`](../docs/rapport/volet_flexibilite.md).
 
 ## Ce qu'il fait
 
