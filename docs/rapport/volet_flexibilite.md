@@ -76,6 +76,8 @@ Le serveur garde ce message en mémoire (*retain*) : le boîtier le reçoit à s
 2. sinon, la carte suit le planning du jour ;
 3. sans planning pour ce jour, elle passe en **mode secours** : chauffe-eau en heures creuses, batterie au repos.
 
+Pour que l'EMS garde la main, Home Assistant n'envoie plus d'ordre automatique au chauffe-eau (décision du 2 décembre 2026) : son automatisation « heures pleines, heures creuses » ne coupe plus que le radiateur. Le chauffe-eau reste pilotable à la main depuis le téléphone.
+
 ## Résultats en simulation
 
 Pour chiffrer le gain avant d'avoir une maison équipée, nous avons rejoué 107 jours d'hiver (du 12 novembre au 28 février, dont 21 jours rouges) avec les vrais prix de 2024-2025. Ces prix sont appliqués à la consommation mesurée en 2013-2014 dans une maison anglaise du jeu de données public UK-DALE. Le chauffe-eau (5 kWh d'eau chaude par jour) et la batterie (5 kWh) sont simulés. La référence est la solution la plus courante en France : un chauffe-eau sur contacteur heures creuses, sans batterie.
@@ -138,10 +140,9 @@ La chaîne complète est donc validée, du serveur jusqu'aux relais, à une exce
 **Ce qui reste à faire**
 
 1. Faire passer le planning par le module NB-IoT, avec Merveil (partie B, module NB-IoT), la semaine du 7 décembre.
-2. Décider qui commande le chauffe-eau. Aujourd'hui, l'automatisation de Home Assistant qui coupe le chauffe-eau en heures pleines et le rallume en heures creuses envoie aussi un ordre chaque soir à 22 h : le chauffe-eau chauffe alors de 22 h à 2 h au lieu de 0 h à 2 h. Proposition : laisser le chauffe-eau à l'EMS seul.
-3. Choisir la fréquence de connexion du boîtier : une fois par heure au quotidien (22 à 31 % du forfait de 50 Mo sur 6 mois, estimation à confirmer), toutes les 15 minutes pendant la démonstration, pour qu'un ordre donné depuis le téléphone arrive vite.
-4. Essayer le prix du marché depuis le serveur (seul Tempo l'a été).
-5. Journée complète et mesure du gain (semaines du 14 et du 21 décembre) : comparer, sur le démonstrateur, l'EMS et le contacteur heures creuses.
+2. Choisir la fréquence de connexion du boîtier : une fois par heure au quotidien (22 à 31 % du forfait de 50 Mo sur 6 mois, estimation à confirmer), toutes les 15 minutes pendant la démonstration, pour qu'un ordre donné depuis le téléphone arrive vite.
+3. Essayer le prix du marché depuis le serveur (seul Tempo l'a été).
+4. Journée complète et mesure du gain (semaines du 14 et du 21 décembre) : comparer, sur le démonstrateur, l'EMS et le contacteur heures creuses.
 
 ## Petit lexique
 
