@@ -9,9 +9,10 @@ Proposition de la partie C (contenu des messages), alignée le 5 novembre 2026 s
 | Serveur vers carte | `nilm/maison/cmd/plan` | une fois par jour, *retain*, QoS 1 | 32 caractères | EMS, puis carte |
 | Serveur vers carte | `nilm/maison/cmd/<appareil>` | ponctuel (facultatif), *retain*, QoS 1 | `ON` / `OFF` | Home Assistant, puis carte |
 | Carte vers serveur | `nilm/maison/cmd/<appareil>/etat` | après chaque changement d'un relais | `ON` / `OFF` | carte, puis Home Assistant |
+| Carte vers serveur | `nilm/maison/batterie` | à chaque connexion de la carte (une par heure, plus les confirmations), sans connexion en plus | 9 ou 10 caractères | carte, puis Home Assistant |
 | Serveur vers Home Assistant | `nilm/maison/conseils` | une fois par semaine, *retain* | JSON | EMS, puis Home Assistant |
 
-Envoi par la carte : les mesures attendent en file et partent par 4, en une connexion par heure ; une confirmation de relais part tout de suite et emporte les mesures en attente ([`envoi_groupe`](../firmware/nilm_carte/envoi_groupe.h)).
+Envoi par la carte : les mesures attendent en file et partent par 4, en une connexion par heure ; une confirmation de relais part tout de suite et emporte les mesures en attente ([`envoi_groupe`](../firmware/nilm_carte/envoi_groupe.h)). Le niveau de la batterie part en dernier dans chaque connexion. Pour la démo et la journée de mesure, la carte peut se connecter toutes les 15 minutes (`MESURES_PAR_CONNEXION 1` dans `appli_nilm.h`) : un ordre de Home Assistant arrive alors en 15 minutes au plus.
 
 La carte s'abonne en QoS 1 à chaque topic de commande **par son nom exact** (`nilm/maison/cmd/plan`, `nilm/maison/cmd/<appareil>`), en une seule commande `AT#MQTTSUB=<topic1>,1,<topic2>,1`. Avec le joker `nilm/maison/cmd/+`, le ST87M01 (firmware 2.11.0) acquitte les messages sans les transmettre à la carte (pas de `#MQTTRECV`) : constaté sur le kit le 20, le 25 et le 26 novembre 2026. Les abonnements exacts ne reçoivent pas non plus les confirmations `cmd/<appareil>/etat`.
 
@@ -25,13 +26,15 @@ Droits des comptes du broker (ACL) :
 
 | Compte | Écriture | Lecture |
 |---|---|---|
-| Carte (module NB-IoT) | `nilm/maison/etat`, `nilm/maison/dispo`, `nilm/maison/cmd/+/etat` | `nilm/maison/cmd/+` |
+| Carte (module NB-IoT) | `nilm/maison/etat`, `nilm/maison/dispo`, `nilm/maison/cmd/+/etat`, `nilm/maison/batterie` | `nilm/maison/cmd/+` |
 | EMS (serveur, `flexibilite/ems_serveur.py`) | `nilm/maison/cmd/plan`, `nilm/maison/conseils` | `nilm/maison/etat` |
-| Home Assistant | `nilm/maison/cmd/<appareil>` | `nilm/maison/etat`, `nilm/maison/dispo`, `nilm/maison/cmd/+/etat`, `nilm/maison/conseils` |
+| Home Assistant | `nilm/maison/cmd/<appareil>` | `nilm/maison/etat`, `nilm/maison/dispo`, `nilm/maison/cmd/+/etat`, `nilm/maison/conseils`, `nilm/maison/batterie` |
+
+`nilm/maison/batterie` : décidé le 2 décembre 2026 avec Mathieu, qui ajoute le droit d'écriture des comptes `module_nbiot` et `simulateur` dans [`cloud/broker-vps/acl`](../cloud/broker-vps/acl) et les capteurs de Home Assistant (Home Assistant lit déjà `nilm/#`).
 
 Les messages vers la carte sont publiés en *retain* : la carte dort entre deux connexions, et le manuel AT du ST87M01 ne propose aucun réglage de session persistante (à vérifier sur le kit). Avec *retain*, la carte reçoit le dernier planning et la dernière commande à chaque connexion. Le planning envoyé la veille reste la voie principale : une commande ponctuelle peut mettre jusqu'à une heure à arriver si la carte ne se connecte qu'une fois par heure.
 
-Noms d'appareils pour `cmd/<appareil>` : `chauffe_eau` (testé le 5 novembre) ; `batterie` proposé. Liste à confirmer avec Mathieu.
+Noms d'appareils pour `cmd/<appareil>` : `chauffe_eau` (testé le 5 novembre) et `chauffage`. Pas d'ordres `cmd/batterie` pour l'instant (décision du 2 décembre 2026 avec Mathieu) : la batterie suit le planning de l'EMS.
 
 Limite connue : ces topics ne contiennent pas d'identifiant de boîtier. C'est suffisant pour le prototype ; pour un déploiement à plusieurs maisons, il faudra un niveau `nilm/<id>/…`.
 
@@ -49,6 +52,21 @@ hhmm;frigo;bouilloire;lave_linge;lave_vaisselle;total
 | `total` | énergie totale mesurée sur le quart d'heure, en Wh |
 
 Le réseau a besoin de 127 minutes de mesures *après* une minute pour bien la reconnaître : chaque message décrit donc le quart d'heure d'il y a environ 2 h 10. Le serveur retrouve la date complète à la réception (si `hhmm` est plus tard que l'heure actuelle, c'est la veille).
+
+## Niveau de la batterie : `nilm/maison/batterie`
+
+```
+hhmm;NN;M
+0700;70;2
+```
+
+| Champ | Contenu |
+|---|---|
+| `hhmm` | heure locale de la carte quand le niveau a été relevé (la minute qui précède la connexion au plus) |
+| `NN` | niveau de charge en %, de `00` à `100` |
+| `M` | mode décidé par le pilotage : `0` repos, `1` charge, `2` décharge |
+
+La carte garde ce message à jour chaque minute et ne l'envoie qu'en fin de connexion : il ne coûte aucune connexion en plus. Contrairement aux mesures, il décrit l'état actuel, sans retard de 2 h. Le niveau est celui de la batterie virtuelle de la carte ([`batterie_virtuelle`](../firmware/pilotage/batterie_virtuelle.h) : 5 kWh, 2,5 kW, réserve de 0,5 kWh, donc jamais sous 10 % en décharge). Home Assistant en tire deux capteurs : le niveau (`value.split(';')[1]`) et le mode (`value.split(';')[2]`).
 
 ## Planning du lendemain : `nilm/maison/cmd/plan`
 

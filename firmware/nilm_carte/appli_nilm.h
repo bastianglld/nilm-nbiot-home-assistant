@@ -5,7 +5,8 @@
  *   SOURCE_TIC : trames TIC (Linky ou simulateur) sur le port du ST-LINK, 9 600 bauds 8N1 ;
  *   SOURCE_VI  : mesure tension/courant de la carte (A0 = courant, A1 = tension, 4 000 échantillons/s).
  * Le modèle NILM tourne sur le Cortex-M55 (nilm_ia). Les messages MQTT partent par l'envoi groupé
- * (envoi_groupe.h) : une connexion par heure pour les mesures, tout de suite pour les confirmations.
+ * (envoi_groupe.h) : une connexion par heure pour les mesures (MESURES_PAR_CONNEXION), tout de suite pour les
+ * confirmations. Chaque connexion emporte aussi le niveau de la batterie (nilm/maison/batterie).
  */
 #ifndef APPLI_NILM_H
 #define APPLI_NILM_H
@@ -28,6 +29,14 @@
    Le choix processeur / NPU se fait dans nilm_ia.h (NILM_SUR_NPU). */
 #ifndef NILM_AFFICHER_DUREE
 #define NILM_AFFICHER_DUREE 1
+#endif
+
+/* Mesures de 15 minutes envoyées par connexion NB-IoT :
+     4 : une connexion par heure, au quotidien (22 % du forfait de la SIM, docs/budget_donnees_sim.md) ;
+     1 : une connexion toutes les 15 minutes, pour la démo et la journée de mesure (un ordre de Home Assistant
+         arrive en 15 minutes au plus au lieu d'une heure). */
+#ifndef MESURES_PAR_CONNEXION
+#define MESURES_PAR_CONNEXION 4
 #endif
 
 /* Heure de départ en mode V/I (« SAAMMJJhhmmss », comme l'horodate TIC), tant que l'heure n'est pas connue.

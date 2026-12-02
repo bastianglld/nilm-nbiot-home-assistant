@@ -47,7 +47,7 @@ Vérification sans le module : multimètre ou LED (avec sa résistance) entre la
 
 ## Batterie virtuelle et jauge de 5 LED
 
-Pour la démonstration, la carte suit le niveau d'une **batterie domestique simulée** (`batterie_virtuelle.c`), avec les paramètres de la simulation de l'EMS : 5 kWh, 2,5 kW en charge et en décharge, rendement de 95 %, réserve de 0,5 kWh, départ à moitié pleine. Chaque minute, le niveau évolue selon le mode décidé par le pilotage (repos, charge, décharge). La décharge ne fournit jamais plus que la consommation mesurée de la maison. Le niveau s'affiche sur une jauge de 5 LED et dans une ligne `JAUGE hhmm 71 % (4/5)` à chaque changement.
+Pour la démonstration, la carte suit le niveau d'une **batterie domestique simulée** (`batterie_virtuelle.c`), avec les paramètres de la simulation de l'EMS : 5 kWh, 2,5 kW en charge et en décharge, rendement de 95 %, réserve de 0,5 kWh, départ à moitié pleine. Chaque minute, le niveau évolue selon le mode décidé par le pilotage (repos, charge, décharge). La décharge ne fournit jamais plus que la consommation mesurée de la maison. Le niveau s'affiche sur une jauge de 5 LED et dans une ligne `JAUGE hhmm 71 % (4/5)` à chaque changement de LED (le pourcentage affiché est celui du moment où une LED s'allume ou s'éteint). Il part aussi vers Home Assistant sur `nilm/maison/batterie` (`hhmm;NN;M` : heure, niveau en %, mode), en dernier dans chaque connexion de la carte ([`protocole_messages.md`](../../docs/protocole_messages.md)).
 
 | LED | Broche Arduino | Broche STM32 | Étiquette CubeMX |
 |---|---|---|---|

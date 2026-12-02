@@ -2,6 +2,7 @@
 (mêmes messages que flexibilite/ems_serveur.py), les ordres de Home Assistant et le secours."""
 import ctypes
 import datetime as dt
+import re
 import shutil
 import subprocess
 import sys
@@ -183,6 +184,38 @@ if __name__ == "__main__":
     unittest.main()
 
 
+def compiler_essai(sortie: Path, *options: str) -> None:
+    """Compile le programme complet de la carte pour le PC (essai_appli_pc.c), avec des réglages -D… en plus."""
+    fw = RACINE / "firmware"
+    subprocess.run(["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DNILM_AFFICHER_DUREE=0", *options,
+                    "-I", str(DOSSIER / "essai_pc"), "-I", str(DOSSIER), "-I", str(fw / "nilm_carte"),
+                    "-I", str(fw / "tic"), "-I", str(fw / "mesure_vi"),
+                    str(DOSSIER / "essai_appli_pc.c"), str(DOSSIER / "pilotage.c"), str(DOSSIER / "batterie_virtuelle.c"),
+                    str(fw / "nilm_carte" / "appli_nilm.c"), str(fw / "nilm_carte" / "nilm_flux.c"),
+                    str(fw / "nilm_carte" / "envoi_groupe.c"),
+                    str(fw / "tic" / "tic_decodeur.c"), str(fw / "mesure_vi" / "mesure_vi.c"),
+                    "-lm", "-o", str(sortie)], check=True)
+
+
+def connexions_de(test: unittest.TestCase, sortie: str) -> list:
+    """Messages publiés, connexion par connexion ; vérifie que chaque fermeture annonce le bon nombre."""
+    connexions, en_cours = [], None
+    for l in (l.strip() for l in sortie.splitlines()):
+        if l == "CONNEXION ouverte":
+            test.assertIsNone(en_cours)
+            en_cours = []
+        elif l.startswith("MQTT "):
+            en_cours.append(l)
+        elif l.startswith("CONNEXION fermee"):
+            test.assertEqual(l, f"CONNEXION fermee ({len(en_cours)} messages)")
+            connexions.append(en_cours)
+            en_cours = None
+    return connexions
+
+
+BATTERIE = "MQTT nilm/maison/batterie "
+
+
 @unittest.skipUnless(shutil.which("gcc"), "gcc absent")
 class AppliSurPC(unittest.TestCase):
     """Programme complet de la carte (appli_nilm.c) sur PC : trames TIC du simulateur et messages MQTT simulés."""
@@ -191,14 +224,7 @@ class AppliSurPC(unittest.TestCase):
         fw = RACINE / "firmware"
         tmp = Path(tempfile.mkdtemp())
         essai, flux = tmp / "essai", tmp / "flux.bin"
-        subprocess.run(["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DNILM_AFFICHER_DUREE=0",
-                        "-I", str(DOSSIER / "essai_pc"), "-I", str(DOSSIER), "-I", str(fw / "nilm_carte"),
-                        "-I", str(fw / "tic"), "-I", str(fw / "mesure_vi"),
-                        str(DOSSIER / "essai_appli_pc.c"), str(DOSSIER / "pilotage.c"), str(DOSSIER / "batterie_virtuelle.c"),
-                        str(fw / "nilm_carte" / "appli_nilm.c"), str(fw / "nilm_carte" / "nilm_flux.c"),
-                        str(fw / "nilm_carte" / "envoi_groupe.c"),
-                        str(fw / "tic" / "tic_decodeur.c"), str(fw / "mesure_vi" / "mesure_vi.c"),
-                        "-lm", "-o", str(essai)], check=True)
+        compiler_essai(essai)
         subprocess.run([sys.executable, str(fw / "tic" / "simulateur_tic.py"), "envoyer", "--sortie", str(flux),
                         "--puissance", "800", "--debut", "2026-01-20 12:00:00", "--accel", "60", "--nb", "1800",
                         "--mqtt", "90 nilm/maison/cmd/plan 2101;R;C00003;0002AAAAA005;22;22",
@@ -218,30 +244,41 @@ class AppliSurPC(unittest.TestCase):
         self.assertEqual(leds[:5], ["GPIO JAUGE%d 0" % i for i in range(1, 6)])                 # éteinte au départ
         self.assertEqual(leds[5:10], ["GPIO JAUGE1 1", "GPIO JAUGE2 1", "GPIO JAUGE3 1", "GPIO JAUGE4 0", "GPIO JAUGE5 0"])
         lignes = [l.strip() for l in sortie.splitlines() if l.startswith(("RELAIS", "BATTERIE", "RECU", "MQTT"))
-                  and not l.startswith("MQTT nilm/maison/etat")]
-        # envoi groupé : chaque publication dans une connexion ; mesures par 4, confirmations tout de suite
-        connexions, en_cours = [], None
-        for l in (l.strip() for l in sortie.splitlines()):
-            if l == "CONNEXION ouverte":
-                self.assertIsNone(en_cours)
-                en_cours = []
-            elif l.startswith("MQTT "):
-                en_cours.append(l)
-            elif l.startswith("CONNEXION fermee"):
-                self.assertEqual(l, f"CONNEXION fermee ({len(en_cours)} messages)")
-                connexions.append(en_cours)
-                en_cours = None
+                  and not l.startswith(("MQTT nilm/maison/etat", BATTERIE))]
+        # envoi groupé : chaque publication dans une connexion ; mesures par 4, confirmations tout de suite,
+        # niveau de la batterie en dernier (au plus un par connexion)
+        connexions = connexions_de(self, sortie)
         mesures = [m for c in connexions for m in c if m.startswith("MQTT nilm/maison/etat ")]
         nilm = [l.strip() for l in sortie.splitlines() if l.startswith("NILM ")]
         self.assertEqual([m[len("MQTT nilm/maison/etat "):] for m in mesures],
                          [n[len("NILM "):] for n in nilm][:len(mesures)])      # toutes, dans l'ordre
         self.assertLess(len(nilm) - len(mesures), 4)                             # au plus 3 encore en file
+        batteries = []
         for c in connexions:
+            if c[-1].startswith(BATTERIE):
+                batteries.append(c[-1][len(BATTERIE):])
+                c = c[:-1]
+            self.assertFalse(any(m.startswith(BATTERIE) for m in c))
             if all(m.startswith("MQTT nilm/maison/etat ") for m in c):
                 self.assertEqual(len(c), 4)                                      # sans confirmation : une heure
+                self.assertTrue(batteries)                                       # avec le niveau de la batterie
             else:
                 self.assertTrue(c[-1].startswith("MQTT nilm/maison/cmd/"))       # confirmation : part tout de suite
         self.assertLess(len(connexions), len(nilm) // 4 + 8)
+        # niveau de la batterie « hhmm;NN;M » : moitié pleine au départ, pleine après la charge de 0 h à 2 h,
+        # jamais sous la réserve de 0,5 kWh (10 %) pendant la décharge de 6 h à 17 h
+        self.assertTrue(all(re.fullmatch(r"\d{4};\d{2,3};[012]", b) for b in batteries))
+        self.assertEqual(batteries[0], "1200;50;0")
+        par_heure = {}                                       # le 21, jour du planning, à partir de minuit
+        for b in batteries[next(i for i, b in enumerate(batteries) if b.startswith("00")):]:
+            par_heure.setdefault(int(b[:2]), []).append(b)
+        self.assertTrue(all(b.endswith(";1") for h in (0, 1) for b in par_heure[h]))
+        self.assertTrue(all(b.endswith(";0") for h in range(2, 6) for b in par_heure[h]))
+        self.assertTrue(all(b.endswith(";2") for h in range(6, 17) for b in par_heure[h]))
+        self.assertTrue(all(b.endswith(";0") for b in par_heure[17]))
+        self.assertIn("0151;100;1", batteries)
+        self.assertEqual(min(int(b.split(";")[1]) for b in batteries), 10)
+        self.assertEqual(len(batteries), len(connexions) - 1)   # sauf la 2e confirmation de 12 h, même minute
         attendu = [
             "MQTT nilm/maison/cmd/chauffe_eau/etat OFF", "RELAIS 1200 chauffe_eau OFF (secours)",
             "MQTT nilm/maison/cmd/chauffage/etat ON", "RELAIS 1200 chauffage ON (secours)", "BATTERIE 1200 repos",
@@ -277,14 +314,23 @@ class AppliSurPC(unittest.TestCase):
         self.assertEqual(gpio, gpio_attendu_haut)
         # même programme compilé pour un module actif à l'état bas (RELAIS_ACTIF_BAS=1)
         essai_bas = tmp / "essai_bas"
-        subprocess.run(["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DNILM_AFFICHER_DUREE=0", "-DRELAIS_ACTIF_BAS=1",
-                        "-I", str(DOSSIER / "essai_pc"), "-I", str(DOSSIER), "-I", str(fw / "nilm_carte"),
-                        "-I", str(fw / "tic"), "-I", str(fw / "mesure_vi"),
-                        str(DOSSIER / "essai_appli_pc.c"), str(DOSSIER / "pilotage.c"), str(DOSSIER / "batterie_virtuelle.c"),
-                        str(fw / "nilm_carte" / "appli_nilm.c"), str(fw / "nilm_carte" / "nilm_flux.c"),
-                        str(fw / "nilm_carte" / "envoi_groupe.c"),
-                        str(fw / "tic" / "tic_decodeur.c"), str(fw / "mesure_vi" / "mesure_vi.c"),
-                        "-lm", "-o", str(essai_bas)], check=True)
+        compiler_essai(essai_bas, "-DRELAIS_ACTIF_BAS=1")
         sortie_bas = subprocess.run([str(essai_bas), str(flux)], check=True, capture_output=True, text=True).stdout
         gpio_bas = [l.strip() for l in sortie_bas.splitlines() if l.startswith(("GPIO RELAIS", "RELAIS", "BATTERIE"))]
         self.assertEqual(gpio_bas, gpio_attendu)
+
+    def test_cadence_demo_quart_d_heure(self):
+        """MESURES_PAR_CONNEXION=1 (démo) : une connexion par mesure NILM, avec le niveau de la batterie."""
+        fw = RACINE / "firmware"
+        tmp = Path(tempfile.mkdtemp())
+        essai, flux = tmp / "essai_demo", tmp / "flux.bin"
+        compiler_essai(essai, "-DMESURES_PAR_CONNEXION=1")
+        subprocess.run([sys.executable, str(fw / "tic" / "simulateur_tic.py"), "envoyer", "--sortie", str(flux),
+                        "--puissance", "800", "--debut", "2026-01-20 12:00:00", "--accel", "60", "--nb", "400"],
+                       check=True, capture_output=True)
+        sortie = subprocess.run([str(essai), str(flux)], check=True, capture_output=True, text=True).stdout
+        nilm = [l.strip()[len("NILM "):] for l in sortie.splitlines() if l.startswith("NILM ")]
+        connexions = [c for c in connexions_de(self, sortie) if not c[0].startswith("MQTT nilm/maison/cmd/")]
+        self.assertGreater(len(nilm), 5)
+        self.assertEqual([c[0][len("MQTT nilm/maison/etat "):] for c in connexions], nilm)   # une par mesure
+        self.assertTrue(all(len(c) == 2 and c[1].startswith(BATTERIE) for c in connexions))

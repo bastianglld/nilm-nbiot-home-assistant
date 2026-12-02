@@ -25,27 +25,47 @@ static void retirer(envoi_groupe_t *e, envoi_message_t *m)
     e->nb--;
 }
 
+/* topic non vide, topic et message dans les limites du module */
+static int valide(const char *topic, const char *message)
+{
+    return topic && message && topic[0] != 0 && longueur(topic, ENVOI_TOPIC_MAX) <= ENVOI_TOPIC_MAX
+           && longueur(message, ENVOI_MESSAGE_MAX) <= ENVOI_MESSAGE_MAX;
+}
+
 void envoi_init(envoi_groupe_t *e, const envoi_liaison_t *liaison)
 {
     memset(e, 0, sizeof *e);
     e->liaison = *liaison;
+    e->mesures_par_connexion = ENVOI_MESURES_PAR_CONNEXION;
 }
 
-int envoi_vider(envoi_groupe_t *e)
+void envoi_cadence(envoi_groupe_t *e, uint8_t mesures_par_connexion)
 {
-    if (e->en_connexion) return 0;          /* déjà en cours : la boucle ci-dessous enverra tout */
-    if (e->liaison.ouvrir() != 0) {
-        e->echecs++;
-        return 0;
+    if (mesures_par_connexion < 1) mesures_par_connexion = 1;
+    if (mesures_par_connexion > ENVOI_CAPACITE) mesures_par_connexion = ENVOI_CAPACITE;
+    e->mesures_par_connexion = mesures_par_connexion;
+}
+
+int envoi_etat(envoi_groupe_t *e, const char *topic, const char *message)
+{
+    if (!valide(topic, message)) {
+        e->refuses++;
+        return ENVOI_REFUSE;
     }
-    e->en_connexion = 1;
-    e->connexions++;
-    uint16_t n = 0;
+    strcpy(e->etat.topic, topic);
+    strcpy(e->etat.message, message);
+    e->etat_a_publier = 1;
+    return ENVOI_OK;
+}
+
+/* Publie toute la file pendant une connexion ouverte. Renvoie 0 si elle est vide, -1 après un échec. */
+static int envoyer_file(envoi_groupe_t *e, uint16_t *n)
+{
     while (e->nb > 0) {                      /* la file peut grandir pendant la connexion (message reçu) */
         envoi_message_t m;
         retirer(e, &m);
         if (e->liaison.publier(m.topic, m.message) == 0) {
-            n++;
+            (*n)++;
             e->publies++;
             continue;
         }
@@ -59,7 +79,33 @@ int envoi_vider(envoi_groupe_t *e)
         } else {
             e->perdus++;                     /* file remplie entre-temps : c'était le plus ancien */
         }
-        break;
+        return -1;
+    }
+    return 0;
+}
+
+int envoi_vider(envoi_groupe_t *e)
+{
+    if (e->en_connexion) return 0;          /* déjà en cours : la boucle ci-dessous enverra tout */
+    if (e->liaison.ouvrir() != 0) {
+        e->echecs++;
+        return 0;
+    }
+    e->en_connexion = 1;
+    e->connexions++;
+    uint16_t n = 0;
+    /* file envoyée : le dernier état part en fin de connexion. Un message ajouté pendant sa publication
+       (ordre reçu puis confirmé) fait repasser par la file, dans la même connexion. */
+    while (envoyer_file(e, &n) == 0 && e->etat_a_publier) {
+        envoi_message_t m = e->etat;         /* copie : un nouvel état peut arriver pendant la publication */
+        e->etat_a_publier = 0;
+        if (e->liaison.publier(m.topic, m.message) != 0) {
+            e->echecs++;
+            e->etat_a_publier = 1;           /* gardé (ou le plus récent) pour la connexion suivante */
+            break;
+        }
+        n++;
+        e->publies++;
     }
     e->liaison.fermer(n);
     e->en_connexion = 0;
@@ -68,8 +114,7 @@ int envoi_vider(envoi_groupe_t *e)
 
 static int ajouter(envoi_groupe_t *e, const char *topic, const char *message, uint8_t urgent)
 {
-    if (!topic || !message || topic[0] == 0 || longueur(topic, ENVOI_TOPIC_MAX) > ENVOI_TOPIC_MAX
-        || longueur(message, ENVOI_MESSAGE_MAX) > ENVOI_MESSAGE_MAX) {
+    if (!valide(topic, message)) {
         e->refuses++;
         return ENVOI_REFUSE;
     }
@@ -84,8 +129,8 @@ static int ajouter(envoi_groupe_t *e, const char *topic, const char *message, ui
     m->urgent = urgent;
     e->nb++;
     compter(e, m, +1);
-    /* connexion si un message urgent attend, ou une heure de mesures ; nouvel essai à chaque ajout si échec */
-    if (e->nb_urgents > 0 || e->nb_mesures >= ENVOI_MESURES_PAR_CONNEXION) envoi_vider(e);
+    /* connexion si un message urgent attend, ou assez de mesures ; nouvel essai à chaque ajout si échec */
+    if (e->nb_urgents > 0 || e->nb_mesures >= e->mesures_par_connexion) envoi_vider(e);
     return ENVOI_OK;
 }
 
