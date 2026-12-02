@@ -237,7 +237,7 @@ def habitudes(hist: pd.DataFrame, cfg: Config) -> tuple[pd.DataFrame, dict]:
                      "énergie d'un cycle (kWh)": c["energie_wh"].mean() / 1000 if len(c) else 0.0,
                      "heure habituelle": int(h.mode()[0]) if len(c) else None,
                      "part en heures pleines (%)": 100 * (~h.isin(cfg.hc_hours)).mean() if len(c) else 0.0,
-                     "part le week-end (%)": 100 * (pd.to_datetime(c["debut"]).dt.dayofweek >= 5).mean() if len(c) else 0.0})
+                     "part le week-end (%)": 100 * (pd.to_datetime(c["debut"]).dt.day_of_week >= 5).mean() if len(c) else 0.0})
     return pd.DataFrame(rows).set_index("appareil"), cyc
 
 

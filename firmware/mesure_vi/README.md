@@ -75,3 +75,16 @@ Programme `tic_test` avec `SOURCE_PUISSANCE = SOURCE_VI` et `CAPTEURS_REELS = 1`
 | P | 2 à 3 W | le bruit n'est pas en phase avec la tension : il pèse peu sur P |
 
 Ordre de branchement : 3V3 et GND d'abord, puis le transformateur, et le fil vers A1 en dernier (sans 3V3, le point milieu tombe à 0 V et A1 verrait des tensions négatives). Débrancher dans l'ordre inverse.
+
+## Voie tension sur la plaque soudée (2 décembre 2026)
+
+Même schéma que sur la breadboard, soudé sur une plaque à bandes SBB206 (colonne 1 à droite vue côté composants) : voie tension dans les colonnes 8 à 15 (rangées A à E), jack DC soudé (patte du milieu en colonne 15, patte du fond en colonne 13 reliée au point milieu), A1 en colonne 12, 3V3 et GND sur les rails du haut reliés aux rails du bas. La voie courant (rangées F à J) sera soudée avec la pince. Même programme (`SOURCE_VI`, `CAPTEURS_REELS = 1`).
+
+| Grandeur | Relevé | Commentaire |
+|---|---|---|
+| U | 229,5 à 230,1 V (228,0 V à une autre heure de la journée) | stable ; 226 V sur la breadboard le 25 novembre, avec le même étalonnage |
+| I | 0,12 A | bruit : A0 n'est pas encore relié au point milieu sur la plaque |
+| S | 28 VA | conséquence du bruit sur I |
+| P, fp | −2 W, fp négatif | le jack est soudé dans l'autre sens que sur la breadboard : la tension est mesurée avec le signe opposé. Sans effet sur U ; avec la pince, si P sort négative, retourner la pince (ou le jack) |
+
+En `SOURCE_VI`, la batterie virtuelle du pilotage se décharge selon la puissance mesurée, ici le bruit de la voie courant : la jauge ne redescend pas le matin. Les démonstrations du pilotage et de la jauge se font donc en `SOURCE_TIC` tant que la pince n'est pas branchée.

@@ -28,6 +28,8 @@ sudo bash ~/flexibilite/deploiement/installer-ems.sh
 
 Le script affiche l'état de l'enregistreur et la date des prochains plannings et analyses. Pour une mise à jour : recopier le dossier et relancer le script (l'historique, les prix et les réglages sont gardés). Pour changer d'offre : modifier `/etc/ems/ems.env`.
 
+**Sur le VPS de l'équipe, sans SSH.** La clé SSH du VPS est perdue : tout passe par le portail Azure, *Exécuter la commande* (RunShellScript). Mathieu y a installé l'EMS le 12 novembre avec un script autonome qui embarque le dossier `flexibilite/` à la place du `scp`. Les vérifications se font de la même façon avec [`verifier-ems.sh`](../../cloud/broker-vps/maintenance/verifier-ems.sh) et [`verifier-enregistreur.sh`](../../cloud/broker-vps/maintenance/verifier-enregistreur.sh) (voir [`../../cloud/README.md`](../../cloud/README.md)).
+
 ## Vérifier que tout marche, sans la carte
 
 1. **Enregistreur** : lancer le simulateur de Mathieu depuis un PC ([`../../cloud/README.md`](../../cloud/README.md#le-simulateur)) et regarder les messages arriver :
@@ -61,6 +63,14 @@ Le simulateur fait défiler une journée en 16 minutes mais n'envoie que l'heure
 | Arrêter l'EMS | `sudo systemctl disable --now ems-enregistreur ems-planning.timer ems-analyse.timer` |
 
 En cas de « pas d'accusé du broker » ou de connexion refusée dans le journal : vérifier le mot de passe dans `/etc/ems/ems.env` et le compte `ems` dans `/etc/mosquitto/acl`.
+
+## Essai sur le VPS (2 décembre 2026)
+
+Avec Mathieu, par *Exécuter la commande* :
+
+- services : `ems-enregistreur` actif ; `ems-planning` chaque jour et `ems-analyse` chaque lundi. `systemctl list-timers` affiche l'heure du serveur, en UTC : 12:30 et 07:00, soit 13 h 30 et 8 h à Paris en hiver ;
+- planning lancé à la main (`systemctl start ems-planning.service`) : couleur Tempo du lendemain lue sur l'API du jour, planning `0312;W;000003;002AAAAAA005;22;22` publié avec *retain* (3 décembre, jour blanc : chauffe-eau de 0 h à 2 h, batterie en charge de 0 h à 2 h et en décharge de 6 h à 19 h), puis appliqué par la carte. Prix spot pas testés (offre Tempo) ;
+- enregistreur : mesure `1015;21;0;0;0;200` publiée en TLS sur le port 8883 avec le compte `simulateur`, ligne `2026-12-02 10:15:00,200.0,21.0,0.0,0.0,0.0` ajoutée à `/opt/ems/historique.csv`, datée du jour et dans les bonnes colonnes. L'historique ne contient encore que des messages de test : pas de conseils tant que la carte n'envoie pas en continu.
 
 ## Essai réalisé (12 novembre 2026)
 

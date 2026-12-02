@@ -34,13 +34,14 @@ L'IA est répartie en deux niveaux :
 |---|---|---|
 | Modèle NILM entraîné sur données publiques (UK-DALE) | Bastian | Fait : F1 de 0,75 à 0,91 selon l'appareil |
 | Export int8 et validation sur la NUCLEO-N657X0-Q | Bastian | Fait : 2,05 ms par inférence, 99,5 % de décisions identiques au PC |
-| EMS serveur : prix réels, planning, profils d'usage, conseils | Bastian | Fait en simulation sur un an de données |
-| Format des messages montants et descendants | Bastian, avec A et B | Proposé : [docs/protocole_messages.md](docs/protocole_messages.md) |
+| EMS serveur : prix réels, planning, profils d'usage, conseils | Bastian | Fait en simulation sur un an de données ; installé sur le VPS (12 nov.), premier planning réel publié et appliqué par la carte le 2 déc. ([`flexibilite/`](flexibilite/)) |
+| Pilotage par la carte : planning, relais, batterie virtuelle, jauge de 5 LED | Bastian | Validé sur la carte avec le vrai planning de l'EMS (2 déc.) : [`firmware/pilotage/`](firmware/pilotage/) |
+| Format des messages montants et descendants | Bastian, avec A et B | Utilisé par la carte, l'EMS et Home Assistant : [docs/protocole_messages.md](docs/protocole_messages.md) |
 | Interface TIC Linky vers STM32 | Bastian | Schéma proposé : [docs/interface_tic.md](docs/interface_tic.md) |
-| Capteur de courant | Bastian | À intégrer |
+| Mesure tension et courant | Bastian | Voie tension soudée et validée sur la carte (230 V) ; voie courant à souder avec la pince SCT-013 : [`firmware/mesure_vi/`](firmware/mesure_vi/) |
 | Étude des protocoles et choix du NB-IoT | Merveil | Fait : [docs/etude_protocoles_nbiot.md](docs/etude_protocoles_nbiot.md), [ADR 0002](docs/adr/0002-nbiot-liaison-boitier-serveur.md), [hébergement joignable depuis le NB-IoT](docs/hebergement_joignabilite.md) |
-| Module NB-IoT ST87M01 | Merveil | Procédure de test du kit prête : [firmware/tests_st87m01/jour1_kit.md](firmware/tests_st87m01/jour1_kit.md) ; tests dès réception du kit (S3) |
-| Broker MQTT TLS et Home Assistant | Mathieu | Fait avec le simulateur : broker TLS sur VPS Azure ([`cloud/`](cloud/)), pont, dashboard, notifications et délestage HC/HP ([`homeassistant/`](homeassistant/)) |
+| Module NB-IoT ST87M01 | Merveil | Cycle d'échange MQTT validé sur le kit (26 nov.), TLS sur le port 8884 (27 nov.) : [`firmware/tests_st87m01/`](firmware/tests_st87m01/) ; liaison avec la carte à faire |
+| Broker MQTT TLS et Home Assistant | Mathieu | Fait avec le simulateur : broker TLS sur VPS Azure, port 8884 pour la carte ([`cloud/`](cloud/)), pont, dashboard, notifications et délestage HC/HP ([`homeassistant/`](homeassistant/)) |
 
 ## Résultats principaux
 
