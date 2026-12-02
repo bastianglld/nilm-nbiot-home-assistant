@@ -1,9 +1,13 @@
-# Délestage selon le tarif : coupe les charges flexibles en heures pleines,
-# les relance en heures creuses. Ne fait rien si l'utilisateur a désactivé
-# le pilotage automatique.
+# Délestage selon le tarif : coupe le radiateur en heures pleines, le relance
+# en heures creuses. Ne fait rien si l'utilisateur a désactivé le pilotage
+# automatique.
+# Le chauffe-eau n'est PAS délesté ici (décision du 2 décembre 2026) : il suit
+# le planning de l'EMS, et la carte le met d'elle-même en heures creuses sans
+# planning. Un ordre de Home Assistant l'écraserait jusqu'au créneau suivant
+# du planning. Il reste pilotable à la main depuis le dashboard.
 # Import : Paramètres > Automatisations > Créer > ⋮ > Modifier en YAML > coller.
 alias: Délestage selon le tarif
-description: Coupe les charges flexibles en heures pleines, les relance en heures creuses
+description: Coupe le radiateur en heures pleines, le relance en heures creuses (le chauffe-eau suit le planning de l'EMS)
 mode: restart
 triggers:
   - trigger: state
@@ -24,9 +28,7 @@ actions:
         sequence:
           - action: switch.turn_off
             target:
-              entity_id:
-                - switch.chauffe_eau_relais
-                - switch.radiateur_chambre_relais
+              entity_id: switch.radiateur_chambre_relais
       - conditions:
           - condition: state
             entity_id: input_select.tarif_en_cours
@@ -34,6 +36,4 @@ actions:
         sequence:
           - action: switch.turn_on
             target:
-              entity_id:
-                - switch.chauffe_eau_relais
-                - switch.radiateur_chambre_relais
+              entity_id: switch.radiateur_chambre_relais
