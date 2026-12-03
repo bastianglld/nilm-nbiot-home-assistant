@@ -1,0 +1,16 @@
+{
+  "name": "Niveau",
+  "unique_id": "nilm_batterie_niveau",
+  "state_topic": "nilm/maison/batterie",
+  "value_template": "{{ value.split(';')[1] | int(0) }}",
+  "unit_of_measurement": "%",
+  "device_class": "battery",
+  "state_class": "measurement",
+  "expire_after": 7200,
+  "device": {
+    "identifiers": [
+      "batterie"
+    ],
+    "name": "Batterie"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "Mode",
+  "unique_id": "nilm_batterie_mode",
+  "state_topic": "nilm/maison/batterie",
+  "value_template": "{{ {'0': 'repos', '1': 'charge', '2': 'décharge'}.get(value.split(';')[2], 'inconnu') }}",
+  "icon": "mdi:battery-sync",
+  "expire_after": 7200,
+  "device": {
+    "identifiers": [
+      "batterie"
+    ],
+    "name": "Batterie"
+  }
+}

@@ -164,6 +164,20 @@ sections:
     grid_options:
       columns: 6
   - type: tile
+    entity: sensor.batterie_niveau
+    name: Batterie
+    color: green
+    grid_options:
+      columns: 3
+      rows: 1
+  - type: tile
+    entity: sensor.batterie_mode
+    name: Mode batterie
+    color: green
+    grid_options:
+      columns: 3
+      rows: 1
+  - type: tile
     entity: binary_sensor.maison_nilm_boitier_connecte
     name: Boîtier NB-IoT
     color: green
