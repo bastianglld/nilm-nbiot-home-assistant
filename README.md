@@ -66,7 +66,7 @@ La version int8 qui tourne sur la carte garde les mêmes scores (écart de F1 in
 | Tempo | 3,31 €/jour | 2,80 €/jour | 15 % |
 | Prix spot (dynamique) | 3,56 €/jour | 3,14 €/jour | 12 % |
 
-Sur un an, l'analyse des habitudes conseille l'offre Tempo à ce foyer (environ 1 066 €/an contre 1 180 €/an en Base).
+Sur un an, l'analyse des habitudes conseille l'offre Tempo à ce foyer (environ 1 066 €/an contre 1 180 €/an en Base). Le volet flexibilité du rapport explique tout cela sans jargon, essais sur la carte compris : [docs/rapport/volet_flexibilite.md](docs/rapport/volet_flexibilite.md).
 
 ![Coût par jour selon l'offre et le pilotage](docs/figures/cout_par_tarif.png)
 
@@ -79,7 +79,7 @@ Sur un an, l'analyse des habitudes conseille l'offre Tempo à ce foyer (environ 
 | [`firmware/`](firmware/) | Code de la carte et tests du ST87M01 |
 | [`cloud/`](cloud/) | Configuration du broker MQTT (TLS, droits d'accès) |
 | [`homeassistant/`](homeassistant/) | Configuration MQTT et tableaux de bord |
-| [`docs/`](docs/) | Format des messages, interface TIC, étude des protocoles, hébergement, décisions techniques ([`docs/adr/`](docs/adr/)), figures |
+| [`docs/`](docs/) | Format des messages, interface TIC, étude des protocoles, hébergement, décisions techniques ([`docs/adr/`](docs/adr/)), sections du rapport ([`docs/rapport/`](docs/rapport/)), figures |
 | [`data/`](data/) | Où placer les données UK-DALE (non versionnées) |
 | [`tests/`](tests/) | Tests automatiques de l'EMS serveur |
 
