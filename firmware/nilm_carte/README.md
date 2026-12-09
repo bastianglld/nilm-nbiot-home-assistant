@@ -126,10 +126,12 @@ Broches du shield (manuel EVKITST87M01-2, figure 5) et de la NUCLEO-N657X0-Q (ma
 | D8 | PD12 | K207-1 `MODEM_WAKE-UP` | `RELAIS_CE` (chauffe-eau) ⚠️ |
 | D9 | PD7 | K207-2 `MODEM_RESETn` (actif à l'état bas) | — |
 | D10 à D13, D14 et D15 | | SPI et I2C du module | — |
+| A0 | PA8 (ADC1 canal 5) | K206-1 `MOD_GPIO_26` | **mesure du courant** ([`mesure_vi`](../mesure_vi/README.md)) ⚠️ |
+| A1 à A5 | | non reliés | A1 : mesure de la tension |
 
 L'USART3 n'est pas celui du port série du ST-LINK (USART1, PE5/PE6, `COM1`), qui reste libre pour la TIC et les essais sur PC. UART du module : 115 200 bauds, 8N1, sans contrôle de flux.
 
-**Conflits si le shield est enfiché sur la Nucleo** : D8 commanderait à la fois le relais du chauffe-eau et la broche de réveil du module, et D2 à D4 relieraient trois LED de la jauge à des broches du module. Deux solutions, à choisir avec Bastian :
+**Conflits si le shield est enfiché sur la Nucleo (ou sur le shield Grove)** : D8 commanderait à la fois le relais du chauffe-eau et la broche de réveil du module, D2 à D4 relieraient trois LED de la jauge à des broches du module, et A0 (mesure du courant) serait relié à une broche du module. Les signaux à déplacer pour enficher : LED 1 à 3, relais du chauffe-eau, mesure du courant (broches libres côté shield : A2 à A5, ou connecteurs ST morpho). Deux solutions, à choisir avec Bastian :
 - **pour les premiers essais (conseillé)** : ne pas enficher le shield. Le kit reste alimenté par son câble USB, interrupteur UART sur « carte associée », et trois fils seulement : Nucleo D0 (PD9) → K209 broche 1, Nucleo D1 (PD8) → K209 broche 2, GND → GND ;
 - **pour le boîtier final** : déplacer le relais du chauffe-eau et les LED 1 à 3 sur des broches libres (connecteurs ST morpho), puis enficher le shield (cavaliers J201 2-3, J207 1-2, J209 2-3 pour l'alimentation par la Nucleo, manuel du kit tableau 2) ; ne pas configurer D9 en sortie basse (le module resterait en reset).
 
