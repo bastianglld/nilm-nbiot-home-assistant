@@ -99,6 +99,12 @@ static int module_lire_ligne(char *l, size_t taille, uint32_t delai_ms)   /* une
 }
 static uint32_t module_maintenant(void) { return HAL_GetTick(); }
 static void module_attendre(uint32_t ms) { HAL_Delay(ms); }
+static void module_journal(const char *t)   /* commandes AT et réponses vers le PC (premiers essais) */
+{
+  char l[ST87_LIGNE_MAX + 16];
+  snprintf(l, sizeof l, "MODULE %s\r\n", t);
+  envoyer_message(l);
+}
 
 /* dans appli_init(), à la place de envoi_init(&envoi, &LIAISON) : */
   st87_config_t cfg;
@@ -107,7 +113,7 @@ static void module_attendre(uint32_t ms) { HAL_Delay(ms); }
   cfg.utilisateur = ST87_UTILISATEUR;
   cfg.mdp = ST87_MDP;
   const st87_es_t es = { module_ecrire, module_lire_ligne, module_maintenant, module_attendre,
-                         appli_message_recu, NULL };
+                         appli_message_recu, module_journal };   /* NULL une fois au point */
   st87_init(&module, &es, &cfg);
   const envoi_liaison_t liaison = { st87_ouvrir, st87_publier, st87_fermer };
   envoi_init(&envoi, &liaison);
