@@ -77,7 +77,7 @@ Le pilote ne dépend pas du matériel : la liaison série et l'horloge passent p
 #include "st87m01.h"
 #include "identifiants_broker.h"   /* ST87_BROKER, ST87_UTILISATEUR, ST87_MDP : fichier local, jamais dans le dépôt */
 
-extern UART_HandleTypeDef huart_module;   /* l'UART reliée au shield (broches Arduino D0/D1 : à vérifier dans CubeMX) */
+extern UART_HandleTypeDef huart_module;   /* l'UART de la Nucleo sur les broches Arduino D0 (RX) / D1 (TX) */
 static st87_t module;
 
 static int module_ecrire(const char *t)
@@ -111,6 +111,17 @@ static void module_attendre(uint32_t ms) { HAL_Delay(ms); }
   const envoi_liaison_t liaison = { st87_ouvrir, st87_publier, st87_fermer };
   envoi_init(&envoi, &liaison);
 ```
+
+Broches du shield (manuel EVKITST87M01-2, figure 5) :
+
+| Arduino | Connecteur du shield | Signal | Utilisation |
+|---|---|---|---|
+| D0 | K209 broche 1 (`ARDRX`) | `UART_RXD` | réception de la carte : ce que le module envoie |
+| D1 | K209 broche 2 (`ARDTX`) | `UART_TXD` | émission de la carte : les commandes AT |
+| D8 | K207 broche 1 | `MODEM_WAKE-UP` | réveil du module par une broche (pas encore utilisé : le pilote réveille par la liaison série) |
+| D9 | K207 broche 2 | `MODEM_RESETn` | remise à zéro matérielle, active à l'état bas (pas encore utilisée : le pilote utilise `AT#RESET=1`) |
+
+L'UART de la NUCLEO-N657X0-Q qui arrive sur D0/D1 est à lire dans CubeMX (ou le manuel de la Nucleo) ; UART 115 200 bauds, 8N1, sans contrôle de flux.
 
 Avant le premier essai sur la carte :
 - interrupteur UART du shield sur la position « carte associée » (au lieu de USB), et cavaliers d'alimentation par la Nucleo (manuel du kit : J201 2-3, J207 1-2, J209 2-3) ;
