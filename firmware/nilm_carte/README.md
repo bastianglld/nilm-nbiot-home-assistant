@@ -77,7 +77,8 @@ Le pilote ne dépend pas du matériel : la liaison série et l'horloge passent p
 #include "st87m01.h"
 #include "identifiants_broker.h"   /* ST87_BROKER, ST87_UTILISATEUR, ST87_MDP : fichier local, jamais dans le dépôt */
 
-extern UART_HandleTypeDef huart_module;   /* l'UART de la Nucleo sur les broches Arduino D0 (RX) / D1 (TX) */
+extern UART_HandleTypeDef huart3;   /* USART3 : PD9 = D0 (RX), PD8 = D1 (TX), manuel UM3417 table 19 */
+#define huart_module huart3
 static st87_t module;
 
 static int module_ecrire(const char *t)
@@ -112,19 +113,27 @@ static void module_attendre(uint32_t ms) { HAL_Delay(ms); }
   envoi_init(&envoi, &liaison);
 ```
 
-Broches du shield (manuel EVKITST87M01-2, figure 5) :
+Broches du shield (manuel EVKITST87M01-2, figure 5) et de la NUCLEO-N657X0-Q (manuel UM3417, tables 18 et 19) :
 
-| Arduino | Connecteur du shield | Signal | Utilisation |
+| Arduino | Nucleo | Shield ST87M01 | Déjà utilisé par la carte ([`pilotage`](../pilotage/README.md)) |
 |---|---|---|---|
-| D0 | K209 broche 1 (`ARDRX`) | `UART_RXD` | réception de la carte : ce que le module envoie |
-| D1 | K209 broche 2 (`ARDTX`) | `UART_TXD` | émission de la carte : les commandes AT |
-| D8 | K207 broche 1 | `MODEM_WAKE-UP` | réveil du module par une broche (pas encore utilisé : le pilote réveille par la liaison série) |
-| D9 | K207 broche 2 | `MODEM_RESETn` | remise à zéro matérielle, active à l'état bas (pas encore utilisée : le pilote utilise `AT#RESET=1`) |
+| D0 | PD9, `USART3_RX` | K209-1 `UART_RXD` : ce que le module envoie | — |
+| D1 | PD8, `USART3_TX` | K209-2 `UART_TXD` : les commandes AT | — |
+| D2 | PD0 | K209-3 `MOD_GPIO_18` | `JAUGE1` (LED) ⚠️ |
+| D3 | PE9 | K209-4 `MOD_GPIO_17` | `JAUGE2` (LED) ⚠️ |
+| D4 | PE0 | K209-5 `MOD_GPIO_10` | `JAUGE3` (LED) ⚠️ |
+| D5, D6, D7 | PE10, PD5, PE11 | non reliés | `JAUGE4`, `JAUGE5`, `RELAIS_BAT` |
+| D8 | PD12 | K207-1 `MODEM_WAKE-UP` | `RELAIS_CE` (chauffe-eau) ⚠️ |
+| D9 | PD7 | K207-2 `MODEM_RESETn` (actif à l'état bas) | — |
+| D10 à D13, D14 et D15 | | SPI et I2C du module | — |
 
-L'UART de la NUCLEO-N657X0-Q qui arrive sur D0/D1 est à lire dans CubeMX (ou le manuel de la Nucleo) ; UART 115 200 bauds, 8N1, sans contrôle de flux.
+L'USART3 n'est pas celui du port série du ST-LINK (USART1, PE5/PE6, `COM1`), qui reste libre pour la TIC et les essais sur PC. UART du module : 115 200 bauds, 8N1, sans contrôle de flux.
 
-Avant le premier essai sur la carte :
-- interrupteur UART du shield sur la position « carte associée » (au lieu de USB), et cavaliers d'alimentation par la Nucleo (manuel du kit : J201 2-3, J207 1-2, J209 2-3) ;
+**Conflits si le shield est enfiché sur la Nucleo** : D8 commanderait à la fois le relais du chauffe-eau et la broche de réveil du module, et D2 à D4 relieraient trois LED de la jauge à des broches du module. Deux solutions, à choisir avec Bastian :
+- **pour les premiers essais (conseillé)** : ne pas enficher le shield. Le kit reste alimenté par son câble USB, interrupteur UART sur « carte associée », et trois fils seulement : Nucleo D0 (PD9) → K209 broche 1, Nucleo D1 (PD8) → K209 broche 2, GND → GND ;
+- **pour le boîtier final** : déplacer le relais du chauffe-eau et les LED 1 à 3 sur des broches libres (connecteurs ST morpho), puis enficher le shield (cavaliers J201 2-3, J207 1-2, J209 2-3 pour l'alimentation par la Nucleo, manuel du kit tableau 2) ; ne pas configurer D9 en sortie basse (le module resterait en reset).
+
+Autres points avant le premier essai :
 - l'autorité de l'équipe est déjà chargée dans le profil 2 du module (27 novembre) ;
 - `AT#SLEEPMODE=0` coupe la veille de la liaison série : à revoir pour la consommation, quand la carte saura réveiller le module par sa broche WAKE_UP.
 
