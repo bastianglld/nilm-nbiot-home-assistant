@@ -60,6 +60,65 @@ Le pilote du ST87M01 (partie B) n'aura qu'à les remplacer : connexion au broker
 
 Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, message urgent, réseau absent puis revenu, publication ratée au milieu, file pleine, messages trop longs, confirmation pendant une connexion, cadence d'un quart d'heure, niveau de la batterie en fin de connexion). Le programme complet compilé sur PC est vérifié par `tests.test_pilotage_c` (dont le niveau de la batterie heure par heure et la cadence de démo).
 
+## Pilote du module ST87M01 (partie B)
+
+[`st87m01.c`](st87m01.c) et [`st87m01.h`](st87m01.h) remplacent les trois fonctions `liaison_ouvrir()`, `liaison_publier()` et `liaison_fermer()` de `appli_nilm.c` par le vrai module. Ils reprennent le cycle validé sur le kit (script [`cycle_st87m01.py`](../tests_st87m01/cycle_st87m01.py), essais des 26 et 27 novembre) :
+
+| Fonction | Commandes AT | Remarque |
+|---|---|---|
+| `st87_ouvrir()` | si besoin : `AT`, `AT#SLEEPMODE=0`, `AT+CGDCONT?` (APN réécrit s'il s'est effacé), `AT+CEREG?`, `AT+CGPADDR=5` ou `AT+CFUN=0/1` ; puis `AT#MQTTCFG`, `AT#SOCKETCREATE=5,0,TCP,,60,60,0,2,1`, `AT#MQTTCONNECT` (port 8884), `AT#MQTTSUB` sur les topics exacts, lecture des `#MQTTRECV` pendant 5 s | Entre deux connexions, le module reste attaché en PSM : pas de `AT+CFUN` |
+| `st87_publier()` | `AT#MQTTPUB=<topic>,"<message>",3,1,0` | Transmet d'abord les commandes reçues à `appli_message_recu()` : la confirmation du relais part dans la même connexion |
+| `st87_fermer()` | `AT#MQTTDISC` | Ferme aussi la socket |
+| En cas d'échec d'ouverture | ping ; sans réponse, `AT+CFUN=0/1` et 30 s (2 fois au plus) ; sinon `AT#RESET=1` ; puis nouvel essai (2 reprises au plus) | Si rien ne marche, `st87_ouvrir()` renvoie -1 : l'envoi groupé garde les messages et réessaie à la mesure suivante |
+
+Le pilote ne dépend pas du matériel : la liaison série et l'horloge passent par `st87_es_t`. Branchement dans `appli_nilm.c` (à valider avec Bastian sur la carte) :
+
+```c
+#include "st87m01.h"
+#include "identifiants_broker.h"   /* ST87_BROKER, ST87_UTILISATEUR, ST87_MDP : fichier local, jamais dans le dépôt */
+
+extern UART_HandleTypeDef huart_module;   /* l'UART reliée au shield (broches Arduino D0/D1 : à vérifier dans CubeMX) */
+static st87_t module;
+
+static int module_ecrire(const char *t)
+{
+  return HAL_UART_Transmit(&huart_module, (uint8_t *)t, (uint16_t)strlen(t), 1000) == HAL_OK ? 0 : -1;
+}
+static int module_lire_ligne(char *l, size_t taille, uint32_t delai_ms)   /* une ligne, sans \r\n */
+{
+  size_t n = 0;
+  uint32_t t0 = HAL_GetTick();
+  while (HAL_GetTick() - t0 < delai_ms) {
+    uint8_t c;
+    if (HAL_UART_Receive(&huart_module, &c, 1, 10) != HAL_OK) continue;
+    if (c == '\n') { l[n] = 0; return 1; }
+    if (c != '\r' && n < taille - 1) l[n++] = (char)c;
+  }
+  return 0;
+}
+static uint32_t module_maintenant(void) { return HAL_GetTick(); }
+static void module_attendre(uint32_t ms) { HAL_Delay(ms); }
+
+/* dans appli_init(), à la place de envoi_init(&envoi, &LIAISON) : */
+  st87_config_t cfg;
+  st87_config_defaut(&cfg);               /* 8884, TLS profil 2, topics plan / chauffe_eau / chauffage */
+  cfg.broker = ST87_BROKER;
+  cfg.utilisateur = ST87_UTILISATEUR;
+  cfg.mdp = ST87_MDP;
+  const st87_es_t es = { module_ecrire, module_lire_ligne, module_maintenant, module_attendre,
+                         appli_message_recu, NULL };
+  st87_init(&module, &es, &cfg);
+  const envoi_liaison_t liaison = { st87_ouvrir, st87_publier, st87_fermer };
+  envoi_init(&envoi, &liaison);
+```
+
+Avant le premier essai sur la carte :
+- interrupteur UART du shield sur la position « carte associée » (au lieu de USB), et cavaliers d'alimentation par la Nucleo (manuel du kit : J201 2-3, J207 1-2, J209 2-3) ;
+- l'autorité de l'équipe est déjà chargée dans le profil 2 du module (27 novembre) ;
+- `AT#SLEEPMODE=0` coupe la veille de la liaison série : à revoir pour la consommation, quand la carte saura réveiller le module par sa broche WAKE_UP.
+
+Test : `python -m unittest tests.test_st87m01_c` : le pilote compilé dialogue avec le faux module du kit ([`faux_st87m01.py`](../tests_st87m01/faux_st87m01.py)), branché sous l'envoi groupé comme sur la carte (cycle TLS, une connexion par heure, APN effacé, accès Internet perdu puis rétabli, pile bloquée puis remise à zéro, commandes confirmées dans la même connexion, mot de passe absent du journal).
+
 ## Générer le modèle pour le Cortex-M55
 
 Sans l'option `--st-neural-art`, ST Edge AI génère du code pour le processeur seul (quelques dizaines de ms par calcul, pour un calcul toutes les 15 minutes). Le NPU viendra ensuite.
