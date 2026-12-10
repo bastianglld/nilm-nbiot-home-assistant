@@ -135,17 +135,19 @@ Le prototype ne compte qu'un boîtier, réglé à la main. Pour un vrai déploie
 | Terme | En clair |
 | --- | --- |
 | APN | nom du réseau de données auquel la SIM se connecte chez l'opérateur |
-| Commande AT | ligne de texte envoyée au module pour lui donner un ordre ; il répond `OK` ou par un code d'erreur |
 | Broker MQTT | serveur qui reçoit les petits messages des machines et les transmet à ceux qui les attendent |
-| Certificat | carte d'identité numérique du serveur, que le module vérifie avant d'envoyer quoi que ce soit |
 | Cellule | zone couverte par une antenne de l'opérateur ; le module peut passer de l'une à l'autre |
+| Certificat | carte d'identité numérique du serveur, que le module vérifie avant d'envoyer quoi que ce soit |
+| Commande AT | ligne de texte envoyée au module pour lui donner un ordre ; il répond `OK` ou par un code d'erreur |
 | dBm | unité de puissance du signal reçu : −44 dBm est très bon, −116 dBm est la limite du module |
 | FOTA | mise à jour du programme à distance, par le réseau |
 | Keep-alive | petit message envoyé régulièrement pour dire au serveur que la connexion est toujours vivante |
 | LwM2M | protocole de gestion d'objets connectés (réglages, mise à jour, supervision) |
+| Modbus | protocole de lecture et d'écriture des registres d'un appareil (onduleur, compteur), sur RS-485 ou TCP |
 | NB-IoT | réseau mobile bas débit pour objets connectés, qui consomme très peu d'énergie |
 | PSM | veille profonde du module : il consomme quelques µA, mais n'est plus joignable |
 | *Retain* | le broker garde le dernier message d'un sujet et le donne à tout appareil qui se connecte ensuite |
+| TIC | sortie d'information du compteur Linky (consommation, tarif en cours) |
 | TLS | chiffrement de la connexion, le même que celui des sites en `https` |
 | UART | liaison série à deux fils entre la carte et le module |
 
