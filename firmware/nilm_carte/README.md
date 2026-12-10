@@ -70,7 +70,8 @@ Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, mes
 | `st87_ouvrir()` | si besoin : `AT`, `AT#SLEEPMODE=0`, `AT+CGDCONT?` (APN réécrit s'il s'est effacé), `AT+CEREG?`, `AT+CGPADDR=5` ou `AT+CFUN=0/1` ; puis `AT#MQTTCFG`, `AT#SOCKETCREATE=5,0,TCP,,60,60,0,2,1`, `AT#MQTTCONNECT` (port 8884), `AT#MQTTSUB` sur les topics exacts, lecture des `#MQTTRECV` pendant 5 s | Entre deux connexions, le module reste attaché en PSM : pas de `AT+CFUN` |
 | `st87_publier()` | `AT#MQTTPUB=<topic>,"<message>",3,1,0` | Transmet d'abord les commandes reçues à `appli_message_recu()` : la confirmation du relais part dans la même connexion |
 | `st87_fermer()` | `AT#MQTTDISC` | Ferme aussi la socket |
-| En cas d'échec d'ouverture | ping ; sans réponse, `AT+CFUN=0/1` et 30 s (2 fois au plus) ; sinon `AT#RESET=1` ; puis nouvel essai (2 reprises au plus) | Si rien ne marche, `st87_ouvrir()` renvoie -1 : l'envoi groupé garde les messages et réessaie à la mesure suivante |
+| En cas d'échec d'ouverture | ping (`cfg.attente_ping_s`, 120 s par défaut) ; sans réponse, `AT+CFUN=0/1` et 30 s (2 fois au plus) ; si le ping passe : `AT#RESET=1` pour une pile bloquée (2215, 2218, 2220, 2226), sinon abandon sans remise à zéro la première fois (broker injoignable alors qu'Internet répond : 2152 du 10 décembre, que `AT#RESET=1` ne corrigeait pas) ; puis nouvel essai (2 reprises au plus) | Si rien ne marche, `st87_ouvrir()` renvoie -1 : l'envoi groupé garde les messages et réessaie à la mesure suivante |
+| Après une publication ratée | `AT#RESET=1` dès l'ouverture suivante | 2215 : la pile MQTT est bloquée (25 novembre). Sans cela, l'ouverture suivante perdait environ 1 min 30 (2220, ping, `AT+CFUN`), essai du 10 décembre |
 
 Le pilote ne dépend pas du matériel : la liaison série et l'horloge passent par `st87_es_t`. Branchement dans `appli_nilm.c` (à valider avec Bastian sur la carte) :
 
@@ -146,7 +147,7 @@ Autres points avant le premier essai :
 - l'autorité de l'équipe est déjà chargée dans le profil 2 du module (27 novembre) ;
 - `AT#SLEEPMODE=0` coupe la veille de la liaison série : à revoir pour la consommation, quand la carte saura réveiller le module par sa broche WAKE_UP.
 
-Test : `python -m unittest tests.test_st87m01_c` : le pilote compilé dialogue avec le faux module du kit ([`faux_st87m01.py`](../tests_st87m01/faux_st87m01.py)), branché sous l'envoi groupé comme sur la carte (cycle TLS, une connexion par heure, APN effacé, accès Internet perdu puis rétabli, pile bloquée puis remise à zéro, commandes confirmées dans la même connexion, mot de passe absent du journal).
+Test : `python -m unittest tests.test_st87m01_c` : le pilote compilé dialogue avec le faux module du kit ([`faux_st87m01.py`](../tests_st87m01/faux_st87m01.py)), branché sous l'envoi groupé comme sur la carte (cycle TLS, une connexion par heure, APN effacé, accès Internet perdu puis rétabli, pile bloquée puis remise à zéro dès l'ouverture suivante, broker injoignable alors qu'Internet répond, commandes confirmées dans la même connexion, mot de passe absent du journal).
 
 ## Générer le modèle pour le Cortex-M55
 

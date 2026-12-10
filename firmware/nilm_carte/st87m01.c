@@ -162,11 +162,13 @@ static int relancer_radio(st87_t *m)
     return attendre_ligne(m, "#IPCFG: 5,0,1", m->cfg.attente_attache_ms) ? ST87_OK : ST87_DELAI;
 }
 
-/* un ping, délai de 120 s : 1 si une réponse revient */
+/* un ping, délai cfg.attente_ping_s (120 s par défaut) : 1 si une réponse revient */
 static int reseau_ok(st87_t *m)
 {
-    char rep[64];
-    if (commande(m, "AT#IPPING=5,8.8.8.8,120,10,1", 135000, "#IPPING:", rep, sizeof rep) != ST87_OK) return 0;
+    char rep[64], cmd[48];
+    unsigned s = m->cfg.attente_ping_s ? m->cfg.attente_ping_s : 120;
+    snprintf(cmd, sizeof cmd, "AT#IPPING=5,8.8.8.8,%u,10,1", s);
+    if (commande(m, cmd, (s + 15u) * 1000u, "#IPPING:", rep, sizeof rep) != ST87_OK) return 0;
     char recus[8];
     return champ(rep, 1, recus, sizeof recus) && atoi(recus) > 0;
 }
@@ -217,12 +219,12 @@ int st87_demarrer(st87_t *m)
     return ST87_OK;
 }
 
-/* Après une ouverture ratée : ping ; sans réponse, relance de la radio ; sinon AT#RESET=1. */
-static int reprendre(st87_t *m)
+/* AT#RESET=1 (jamais 0), connexion de données, ping. */
+static int remettre_a_zero(st87_t *m)
 {
-    m->cpt.reprises++;
-    if (!reseau_ok(m) && retablir_reseau(m)) return ST87_OK;
     m->cpt.remises_a_zero++;
+    m->pile_bloquee = 0;
+    m->broker_injoignable = 0;
     commande(m, "AT#RESET=1", 10000, NULL, NULL, 0);
     m->es.attendre_ms(m->cfg.attente_reset_ms);
     m->pret = 0;
@@ -233,25 +235,54 @@ static int reprendre(st87_t *m)
     return (reseau_ok(m) || retablir_reseau(m)) ? ST87_OK : ST87_ERREUR;
 }
 
+/* erreurs d'une pile MQTT bloquée (25 nov) : seule une remise à zéro la débloque */
+static int erreur_de_pile(int code)
+{
+    return code == 2215 || code == 2218 || code == 2220 || code == 2226;
+}
+
+/* Après une ouverture ratée : ping ; sans réponse, relance de la radio ; sinon AT#RESET=1.
+   Exception (10 déc) : Internet répond mais pas le broker (2152), et AT#RESET=1 n'y change rien. La
+   première fois, on abandonne cette ouverture sans remise à zéro ; elle ne vient que si la suivante
+   échoue de la même façon. */
+static int reprendre(st87_t *m)
+{
+    m->cpt.reprises++;
+    int internet = reseau_ok(m);
+    if (!internet && retablir_reseau(m)) return ST87_OK;
+    if (internet && !erreur_de_pile(m->erreur_connexion) && !m->broker_injoignable) {
+        m->broker_injoignable = 1;
+        return ST87_ERREUR;
+    }
+    return remettre_a_zero(m);
+}
+
 /* ------------------------------------------------------------------ MQTT */
 
 static int connecter(st87_t *m)
 {
     char cmd[ST87_LIGNE_MAX], rep[48], num[8];
+    m->erreur_connexion = 0;
     snprintf(cmd, sizeof cmd, "AT#MQTTCFG=%s,60,60,3,%u", m->cfg.client, (unsigned)m->cfg.keepalive_s);
-    if (commande(m, cmd, 5000, NULL, NULL, 0) != ST87_OK) return ST87_ERREUR;
+    if (commande(m, cmd, 5000, NULL, NULL, 0) != ST87_OK) {
+        m->erreur_connexion = m->derniere_erreur;
+        return ST87_ERREUR;
+    }
     if (m->cfg.tls)   /* 7e : pas de #IPRECV ; 8e : profil de sécurité ; 9e : reprise de session */
         snprintf(cmd, sizeof cmd, "AT#SOCKETCREATE=5,0,TCP,,60,60,0,%u,1", (unsigned)m->cfg.profil_tls);
     else
         snprintf(cmd, sizeof cmd, "AT#SOCKETCREATE=5,0,TCP,,60,60");
-    if (commande(m, cmd, 10000, "#SOCKETCREATE:", rep, sizeof rep) != ST87_OK) return ST87_ERREUR;
-    if (!champ(rep, 0, num, sizeof num)) return ST87_ERREUR;
+    if (commande(m, cmd, 10000, "#SOCKETCREATE:", rep, sizeof rep) != ST87_OK || !champ(rep, 0, num, sizeof num)) {
+        m->erreur_connexion = m->derniere_erreur;
+        return ST87_ERREUR;
+    }
     m->socket = atoi(num);
     snprintf(cmd, sizeof cmd, "AT#MQTTCONNECT=5,%d,%s,%u,%s,%s", m->socket, m->cfg.broker,
              (unsigned)m->cfg.port, m->cfg.utilisateur, m->cfg.mdp);
     int r = commande(m, cmd, 70000, NULL, NULL, 0);
     memset(cmd, 0, sizeof cmd);                   /* le mot de passe ne traîne pas en mémoire */
     if (r != ST87_OK) {
+        m->erreur_connexion = m->derniere_erreur;   /* avant AT#SOCKETCLOSE, qui répond souvent 2104 */
         snprintf(cmd, sizeof cmd, "AT#SOCKETCLOSE=5,%d", m->socket);
         commande(m, cmd, 10000, NULL, NULL, 0);
         m->socket = -1;
@@ -266,7 +297,10 @@ static int connecter(st87_t *m)
         n += (size_t)snprintf(cmd + n, sizeof cmd - n, "%s%s,1", nb ? "," : "", m->cfg.abonnements[i]);
     if (nb > 0) {
         r = commande(m, cmd, 30000, NULL, NULL, 0);
-        if (r != ST87_OK && m->derniere_erreur != 2216) return ST87_ERREUR;
+        if (r != ST87_OK && m->derniere_erreur != 2216) {
+            m->erreur_connexion = m->derniere_erreur;
+            return ST87_ERREUR;
+        }
         attendre_ligne(m, NULL, m->cfg.attente_commandes_ms);   /* #MQTTRECV des commandes retenues */
     }
     return ST87_OK;
@@ -276,13 +310,17 @@ int st87_ouvrir_m(st87_t *m)
 {
     if (m->connecte) return ST87_OK;
     m->nb_recus = 0;
-    if (!m->pret && st87_demarrer(m) != ST87_OK) {
+    /* publication ratée à la connexion précédente (2215, 2218, #TCPSENDFAIL) : la pile MQTT est bloquée et
+       seule une remise à zéro la débloque (25 nov). On la fait tout de suite, sans essai voué au 2220. */
+    int r = m->pile_bloquee ? remettre_a_zero(m) : (!m->pret ? st87_demarrer(m) : ST87_OK);
+    if (r != ST87_OK) {
         m->cpt.echecs++;
         return ST87_ERREUR;
     }
     for (uint8_t essai = 0; ; essai++) {
         if (connecter(m) == ST87_OK) {
             m->cpt.connexions++;
+            m->broker_injoignable = 0;
             return ST87_OK;
         }
         m->connecte = 0;
@@ -304,8 +342,10 @@ int st87_publier_m(st87_t *m, const char *topic, const char *message)
     snprintf(cmd, sizeof cmd, "AT#MQTTPUB=%s,\"%s\",3,1,0", topic, message);
     int r = commande(m, cmd, 60000, NULL, NULL, 0);
     if (r != ST87_OK) {
-        /* 2215 / 2218 / #TCPSENDFAIL : la connexion est perdue ; la prochaine ouverture repartira */
+        /* 2215 / 2218 / #TCPSENDFAIL : la connexion est perdue et la pile MQTT bloquée ; la prochaine
+           ouverture commence par AT#RESET=1 */
         m->connecte = 0;
+        m->pile_bloquee = 1;
         return ST87_ERREUR;
     }
     return ST87_OK;
@@ -340,6 +380,7 @@ void st87_config_defaut(st87_config_t *c)
     c->attente_reseau_ms = 30000;
     c->attente_reset_ms = 15000;
     c->relances_reseau = 2;
+    c->attente_ping_s = 120;
     c->reprises = 2;
 }
 

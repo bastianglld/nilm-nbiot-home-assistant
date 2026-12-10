@@ -12,7 +12,9 @@ Comportements reproduits d'après les essais sur le kit (journal des 20, 25 et 2
   acquitté sans être affiché ;
 - une pile MQTT bloquée répond 2215 à la publication et 2220 à la connexion, jusqu'à `AT#RESET=1` ;
 - accès Internet perdu malgré l'adresse IP (27 nov) : connexion en 2152, ping sans réponse, jusqu'à
-  `AT+CFUN=0` puis `AT+CFUN=1` (`AT#RESET=1` seul ne le rétablit pas).
+  `AT+CFUN=0` puis `AT+CFUN=1` (`AT#RESET=1` seul ne le rétablit pas) ;
+- broker injoignable alors qu'Internet répond (10 déc) : connexion en 2152, ping qui passe, et
+  `AT#RESET=1` n'y change rien (`broker_injoignable` = nombre de connexions refusées).
 
 Le temps est simulé : attendre l'attache au réseau ne prend pas de vraies secondes.
 """
@@ -35,7 +37,7 @@ class FauxST87M01:
     def __init__(self, horloge=None, sim=True, refus=False, couverture=True, attache_apres=40.0,
                  rsrp=50, rsrq=20, broker_ok=True, muet=False, echo=False, veille=1, ping_ok=True, endormi=0,
                  plan="2101;R;000003;0002AAAAA005;22;22", retenus=None, apn="eapn1.net",
-                 bloque_apres=None, coupure_a=None, coupures=1):
+                 bloque_apres=None, coupure_a=None, coupures=1, broker_injoignable=0):
         self.h = horloge or HorlogeSimulee()
         self.sim, self.refus, self.couverture = sim, refus, couverture
         self.attache_apres, self.rsrp, self.rsrq = attache_apres, rsrp, rsrq
@@ -61,6 +63,7 @@ class FauxST87M01:
         self.connexions = 0
         self.coupure_a = coupure_a  # numéro de la connexion MQTT à laquelle l'accès Internet se perd
         self.coupures = coupures    # nombre de relances AT+CFUN nécessaires pour le rétablir
+        self.broker_injoignable = broker_injoignable   # connexions refusées en 2152, Internet joignable
 
     # -- interface transport
     def ecrire(self, texte):
@@ -194,6 +197,10 @@ class FauxST87M01:
                 self.internet, self.coupure_a = False, None
             if not self.internet:
                 self.h.avancer(60)  # délai de la socket écoulé sans réponse
+                return ["+CME ERROR: 2152"]
+            if self.broker_injoignable > 0:
+                self.broker_injoignable -= 1
+                self.h.avancer(30)
                 return ["+CME ERROR: 2152"]
             if self._attache() and self.broker_ok:
                 self.connecte = True
