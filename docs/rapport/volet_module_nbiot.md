@@ -107,11 +107,12 @@ Le 9 décembre, la procédure validée sur le kit a été écrite en C, dans un 
 
 Le prototype ne compte qu'un boîtier, réglé à la main. Pour un vrai déploiement, plusieurs points changeraient. Ce sont des pistes, pas des essais :
 
-- **Identité** : un compte et un certificat par boîtier, créés en usine, avec des droits limités à ses sujets ; un mot de passe commun à tous les boîtiers serait un point faible.
+- **Identité** : un compte par boîtier, créé en usine, avec des droits limités à ses sujets ; un mot de passe commun à tous les boîtiers serait un point faible. Si le module le permet (à vérifier), un certificat par boîtier remplacerait le mot de passe.
+- **Sujets MQTT** : aujourd'hui, ils s'appellent `nilm/maison/…`, ce qui suppose une seule maison. Il faudrait un identifiant par boîtier dans le sujet, par exemple `nilm/<boîtier>/etat`, pour que chaque boîtier ne voie que ses propres messages.
 - **Serveur** : un broker central dans le cloud ou chez l'opérateur, comme pour le prototype. Un serveur dans chaque maison demanderait un port ouvert ou un tunnel par maison, ce qui ne passe pas à l'échelle.
 - **Gestion des SIM** : activation, suivi de la consommation et blocage à distance par le portail de l'opérateur, avec une alerte avant la fin du forfait.
 - **Mise à jour à distance** : corriger le programme de la carte ou du module sans se déplacer (FOTA). C'est le point qui manque le plus au prototype.
-- **Protocole** : LwM2M, sur UDP, est conçu pour gérer de grands parcs d'objets (configuration, mise à jour, supervision) et consomme moins que MQTT sur TLS. Il faudrait vérifier ce que le ST87M01 propose et le comparer sur le kit.
+- **Protocole** : LwM2M, sur UDP, est conçu pour gérer de grands parcs d'objets (configuration, mise à jour, supervision) et il est en général plus léger que MQTT sur TLS (non mesuré ici). Il faudrait vérifier ce que le ST87M01 propose et le comparer sur le kit.
 
 ## Limites et suite
 
