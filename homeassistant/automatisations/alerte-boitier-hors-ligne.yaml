@@ -1,0 +1,23 @@
+# Notification sur le téléphone quand la carte NB-IoT ne donne plus de nouvelles depuis 30 min
+# (binary_sensor.maison_nilm_boitier_connecte, topic nilm/maison/dispo).
+# Prérequis : l'application Home Assistant (Companion) installée sur le téléphone.
+# Remplacer notify.notify par notify.mobile_app_<nom_du_telephone> pour viser un appareil précis.
+alias: Alerte - boîtier NB-IoT hors ligne
+description: Prévient quand la carte est déconnectée depuis 30 minutes
+mode: single
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.maison_nilm_boitier_connecte
+    to: "off"
+    for: "00:30:00"
+  - trigger: state
+    entity_id: binary_sensor.maison_nilm_boitier_connecte
+    to: unavailable
+    for: "00:30:00"
+actions:
+  - action: notify.notify
+    data:
+      title: "⚠️ Boîtier NB-IoT hors ligne"
+      message: >-
+        Plus de nouvelles de la carte depuis 30 min : les mesures et les ordres
+        aux relais attendent sa reconnexion.

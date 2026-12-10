@@ -1,0 +1,47 @@
+# Carte « batterie de téléphone » : se remplit et change de couleur selon le niveau.
+# Nécessite la carte HACS « button-card » (HACS > chercher button-card > Télécharger, puis Ctrl+F5).
+# Rouge sous 20 %, orange sous 50 %, vert au-dessus ; éclair qui pulse en charge, flèche en décharge.
+# Import : dashboard > Modifier > + > Manuel > coller ce fichier.
+type: custom:button-card
+entity: sensor.batterie_niveau
+show_icon: false
+show_name: false
+show_state: false
+triggers_update:
+  - sensor.batterie_mode
+custom_fields:
+  batt: |
+    [[[
+      const n = parseInt(entity.state);
+      const ok = !isNaN(n);
+      const p = ok ? Math.max(0, Math.min(100, n)) : 0;
+      const m = states['sensor.batterie_mode'] ? states['sensor.batterie_mode'].state : 'inconnu';
+      const c = !ok ? '#777' : p < 20 ? '#ff3b30' : p < 50 ? '#ff9f0a' : '#30d158';
+      const signe = m === 'charge' ? '<span class="bolt">⚡</span>' : m === 'décharge' ? '↓' : '';
+      return `
+        <style>
+          .bolt { animation: pulse 1.2s ease-in-out infinite; display:inline-block; }
+          @keyframes pulse { 0%,100% { opacity:1; transform:scale(1);} 50% { opacity:.4; transform:scale(1.25);} }
+        </style>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <div style="position:relative;flex:1;height:64px;border:3px solid #d0d0d0;border-radius:14px;padding:5px;box-sizing:border-box;">
+            <div style="height:100%;width:${p}%;background:linear-gradient(90deg, ${c}cc, ${c});border-radius:8px;box-shadow:0 0 14px ${c};transition:width 1.5s ease, background 1.5s ease;"></div>
+            <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:800;font-size:22px;color:#fff;text-shadow:0 0 6px #000;">
+              ${signe} ${ok ? p + ' %' : '--'}
+            </div>
+          </div>
+          <div style="width:9px;height:26px;background:#d0d0d0;border-radius:0 5px 5px 0;"></div>
+        </div>
+        <div style="margin-top:10px;font-size:14px;opacity:.85;text-align:left;">
+          Batterie · ${m}
+        </div>`;
+    ]]]
+styles:
+  card:
+    - padding: 16px
+  grid:
+    - grid-template-areas: '"batt"'
+    - grid-template-columns: 1fr
+  custom_fields:
+    batt:
+      - width: 100%

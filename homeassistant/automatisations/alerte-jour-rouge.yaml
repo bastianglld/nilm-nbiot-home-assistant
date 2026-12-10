@@ -1,0 +1,18 @@
+# Notification sur le téléphone dès que RTE publie un jour ROUGE Tempo pour le lendemain (vers 11 h).
+# Utilise sensor.tempo_couleur_demain (configuration/tarif-tempo.yaml).
+# Remplacer notify.notify par notify.mobile_app_<nom_du_telephone> pour viser un appareil précis.
+alias: Alerte - jour rouge Tempo demain
+description: Prévient la veille d'un jour rouge
+mode: single
+triggers:
+  - trigger: state
+    entity_id: sensor.tempo_couleur_demain
+    to: Rouge
+actions:
+  - action: notify.notify
+    data:
+      title: "🔴 Demain : jour ROUGE Tempo"
+      message: >-
+        Heures pleines (6 h - 22 h) au prix fort demain. Le chauffe-eau chauffera la nuit
+        selon le planning de l'EMS et le radiateur sera délesté en heures pleines
+        si le pilotage automatique est activé.
