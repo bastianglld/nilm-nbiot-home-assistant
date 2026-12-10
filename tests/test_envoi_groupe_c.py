@@ -82,6 +82,7 @@ class EnvoiGroupe(unittest.TestCase):
         for f in (lib.envoi_mesure, lib.envoi_urgent, lib.envoi_etat):
             f.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
         lib.envoi_vider.argtypes = [ctypes.c_void_p]
+        lib.envoi_retenir.argtypes = lib.envoi_relacher.argtypes = [ctypes.c_void_p]
         lib.envoi_cadence.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
 
     def setUp(self):
@@ -301,6 +302,61 @@ class EnvoiGroupe(unittest.TestCase):
         self.assertEqual(self.compteur(REFUSES), 2)
         self.lib.envoi_vider(self.e)
         self.assertEqual(self.module.connexions(), [["0700;70;2"]])  # l'état précédent est gardé
+
+    # ---------------------------------------------------------------- retenue (une connexion pour plusieurs ajouts)
+    def test_retenue_une_connexion_pour_deux_confirmations(self):
+        """10 déc : deux relais changés dans la même minute ouvraient deux connexions de suite."""
+        self.lib.envoi_retenir(self.e)
+        self.urgent("ON")
+        self.urgent("OFF", topic="nilm/maison/cmd/chauffage/etat")
+        self.assertEqual(self.module.journal, [])
+        self.assertEqual(self.lib.envoi_relacher(self.e), 2)
+        self.assertEqual(self.module.connexions(), [["ON", "OFF"]])
+
+    def test_retenue_imbriquee(self):
+        self.lib.envoi_retenir(self.e)
+        self.lib.envoi_retenir(self.e)
+        for k in range(4):
+            self.mesure(self.quart(k))
+        self.assertEqual(self.lib.envoi_relacher(self.e), 0)       # une retenue reste : rien ne part
+        self.assertEqual(self.module.journal, [])
+        self.lib.envoi_relacher(self.e)
+        self.assertEqual(self.module.connexions(), [[self.quart(k) for k in range(4)]])
+
+    def test_relacher_sans_demande(self):
+        self.lib.envoi_retenir(self.e)
+        for k in range(2):
+            self.mesure(self.quart(k))
+        self.assertEqual(self.lib.envoi_relacher(self.e), 0)
+        self.assertEqual((self.module.journal, self.en_file()), ([], 2))
+        self.lib.envoi_relacher(self.e)                            # relâcher en trop : sans effet
+        for k in range(2, 4):
+            self.mesure(self.quart(k))
+        self.assertEqual(self.module.connexions(), [[self.quart(k) for k in range(4)]])
+
+    def test_retenue_pendant_la_connexion(self):
+        """Un ordre reçu pendant la connexion, confirmé sous retenue, part dans la même connexion."""
+        def ordre():
+            self.lib.envoi_retenir(self.e)
+            self.urgent("ON")
+            self.lib.envoi_relacher(self.e)
+        self.module.pendant_publication = ordre
+        for k in range(4):
+            self.mesure(self.quart(k))
+        self.assertEqual(self.module.connexions(), [[self.quart(k) for k in range(4)] + ["ON"]])
+        self.assertEqual(self.en_file(), 0)
+
+    def test_retenue_echec_puis_nouvel_essai_au_prochain_ajout(self):
+        self.module.reseau = False
+        self.lib.envoi_retenir(self.e)
+        self.urgent("ON")
+        self.lib.envoi_relacher(self.e)
+        self.assertEqual((self.compteur(ECHECS), self.en_file()), (1, 1))
+        self.lib.envoi_relacher(self.e)                            # pas de nouvel essai sans nouvel ajout
+        self.assertEqual(self.compteur(ECHECS), 1)
+        self.module.reseau = True
+        self.mesure(self.quart(0))
+        self.assertEqual(self.module.connexions(), [["ON", self.quart(0)]])
 
 
 if __name__ == "__main__":

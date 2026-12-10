@@ -40,6 +40,7 @@ Ouvrir une connexion NB-IoT (TLS et MQTT) coûte bien plus de données que les m
 - `envoi_etat()` : le niveau de la batterie (`nilm/maison/batterie`, `hhmm;NN;M`, voir [`protocole_messages.md`](../../docs/protocole_messages.md)) est gardé à part, remplacé chaque minute par le plus récent, et publié en dernier dans chaque connexion. Il n'ouvre jamais de connexion à lui seul. S'il n'a pas pu partir, il est gardé pour la connexion suivante ;
 - `envoi_urgent()` : une confirmation de relais (`nilm/maison/cmd/<appareil>/etat`, plus tard une alerte) part tout de suite ; la connexion emporte aussi les mesures en attente. Un message reçu et confirmé pendant une connexion part dans la même connexion ;
 - si le réseau manque (ouverture ou publication ratée), les messages non publiés restent en file, et la carte réessaie au message suivant (au plus tard 15 minutes après) ;
+- `envoi_retenir()` et `envoi_relacher()` : pendant une retenue, un ajout qui ouvrirait une connexion la demande seulement ; elle part au relâchement, une seule pour tout. La carte s'en sert pour faire partir ensemble les confirmations d'une même minute (essai du 10 décembre : deux relais changés au démarrage ouvraient deux connexions de suite) et pour ne pas se connecter tant qu'elle rattrape un retard de trames TIC. Les retenues peuvent s'imbriquer ;
 - la file garde 16 messages (4 h de mesures) : au-delà, le plus ancien est jeté et compté (`envoi.perdus`) ;
 - un topic de plus de 48 caractères ou un message de plus de 50 (limite du ST87M01) est refusé (`envoi.refuses`).
 
@@ -58,7 +59,7 @@ CONNEXION fermee (5 messages)
 
 Le pilote du ST87M01 (partie B) n'aura qu'à les remplacer : connexion au broker, `AT#MQTTPUB`, déconnexion. Dans le projet CubeIDE `tic_test`, copier `envoi_groupe.c` et `envoi_groupe.h` à côté de `appli_nilm.c`.
 
-Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, message urgent, réseau absent puis revenu, publication ratée au milieu, file pleine, messages trop longs, confirmation pendant une connexion, cadence d'un quart d'heure, niveau de la batterie en fin de connexion). Le programme complet compilé sur PC est vérifié par `tests.test_pilotage_c` (dont le niveau de la batterie heure par heure et la cadence de démo).
+Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, message urgent, réseau absent puis revenu, publication ratée au milieu, file pleine, messages trop longs, confirmation pendant une connexion, cadence d'un quart d'heure, niveau de la batterie en fin de connexion, retenue). Le programme complet compilé sur PC est vérifié par `tests.test_pilotage_c` (dont le niveau de la batterie heure par heure et la cadence de démo).
 
 ## Pilote du module ST87M01 (partie B)
 
