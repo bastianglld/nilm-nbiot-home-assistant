@@ -65,6 +65,23 @@ class Decouverte(unittest.TestCase):
             else:
                 self.assertIn(cfg["state_topic"], TOPICS_PROTOCOLE, topic)
 
+    def test_script_de_restauration_a_jour(self):
+        # le script HA republie exactement les configs de mqtt-discovery/
+        texte = (RACINE / "homeassistant" / "scripts" / "restaurer-decouverte.yaml").read_text(encoding="utf-8")
+        topics = re.findall(r"^\s+topic: (\S+)$", texte, re.M)
+        payloads = [json.loads(p) for p in re.findall(r"\{% raw %\}(.*?)\{% endraw %\}", texte)]
+        self.assertEqual(list(zip(topics, payloads)), self.configs)
+
+
+class PontVps(unittest.TestCase):
+    def test_le_pont_transmet_tout_le_protocole(self):
+        # chaque topic lu par une entité HA doit être recopié du cloud vers la maison
+        texte = (RACINE / "homeassistant" / "pont-vps" / "pont-vps.conf").read_text()
+        entrants = set(re.findall(r"^topic (\S+) in ", texte, re.M))
+        self.assertLessEqual(TOPICS_PROTOCOLE, entrants)
+        self.assertIn("nilm/maison/cmd/+/etat", entrants)
+        self.assertRegex(texte, r"(?m)^topic nilm/maison/cmd/\+ out ")
+
 
 class DroitsBroker(unittest.TestCase):
     def lire_acl(self, chemin):
