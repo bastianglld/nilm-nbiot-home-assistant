@@ -128,7 +128,7 @@ Le prototype ne compte qu'un boîtier, réglé à la main. Pour un vrai déploie
 1. Faire tourner le pilote sur la carte et voir une vraie mesure arriver dans Home Assistant (avec Bastian, semaine du 7 décembre).
 2. Envoyer les données du compteur lues par la carte (avec Bastian).
 3. Créer un compte par boîtier sur le broker (avec Mathieu).
-4. Journées de mesure et démonstration (semaines du 14 et du 21 décembre).
+4. Journées de mesure, puis démonstration (date à fixer).
 
 ## Petit lexique
 
