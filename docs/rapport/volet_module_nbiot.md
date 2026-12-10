@@ -67,7 +67,7 @@ Les essais ont été menés sur le kit d'évaluation EVKITST87M01-2, d'abord à 
 
 ## Sécurité
 
-- **Chiffrement** : depuis le 9 décembre, le module ne passe plus que par le port chiffré 8884. Le port non chiffré (1883), ouvert pour les essais, a été fermé par Mathieu le 2 décembre, en même temps que le changement du mot de passe du module.
+- **Chiffrement** : le port non chiffré (1883), ouvert pour les essais, a été fermé par Mathieu le 2 décembre, en même temps que le changement du mot de passe du module. Le module ne peut donc plus passer que par le port chiffré 8884, validé le 9 décembre.
 - **Vérification du serveur** : le module vérifie le certificat du broker avec le certificat racine de l'équipe, chargé dans son stockage sécurisé. Un script (`certificat_at.py`) convertit le certificat en commande AT et refuse les certificats RSA, que le module ne sait pas vérifier.
 - **Secrets** : les identifiants de la SIM, du réseau et du broker ne figurent ni dans le dépôt ni dans ce rapport. Sur la carte, ils sont dans un fichier local exclu du dépôt (`identifiants_broker.h`), et le pilote ne recopie jamais le mot de passe dans son journal.
 - **Reste à faire** : un compte par boîtier, avec des droits limités à ses propres sujets (avec Mathieu).
