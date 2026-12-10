@@ -1,0 +1,86 @@
+# Script Home Assistant : republie (avec retain) toutes les configurations de mqtt-discovery/.
+# À lancer si des entités MQTT affichent « n'est plus fournie par l'intégration mqtt »
+# (broker local vidé, nouvelle machine virtuelle...). Équivaut à lancer le simulateur une fois.
+# Import : Paramètres > Automatisations et scènes > Scripts > Créer > ⋮ > Modifier en YAML, coller, Enregistrer, Exécuter.
+# Fichier généré à partir des JSON de mqtt-discovery/ : test_home_assistant.py vérifie qu'ils restent identiques.
+alias: Restaurer les entités MQTT NILM
+mode: single
+sequence:
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_batterie_mode/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Mode", "unique_id": "nilm_batterie_mode", "state_topic": "nilm/maison/batterie", "value_template": "{{ {'0': 'repos', '1': 'charge', '2': 'décharge'}.get(value.split(';')[2], 'inconnu') }}", "icon": "mdi:battery-sync", "expire_after": 7200, "device": {"identifiers": ["batterie"], "name": "Batterie"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_batterie_niveau/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Niveau", "unique_id": "nilm_batterie_niveau", "state_topic": "nilm/maison/batterie", "value_template": "{{ value.split(';')[1] | int(0) }}", "unit_of_measurement": "%", "device_class": "battery", "state_class": "measurement", "expire_after": 7200, "device": {"identifiers": ["batterie"], "name": "Batterie"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/binary_sensor/nilm_boitier_connecte/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Boîtier connecté", "unique_id": "nilm_boitier_connecte", "state_topic": "nilm/maison/dispo", "payload_on": "online", "payload_off": "offline", "device_class": "connectivity", "device": {"identifiers": ["maison_nilm"], "name": "Maison (NILM)"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_bouilloire_energie/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Énergie estimée", "unique_id": "nilm_bouilloire_energie", "state_topic": "nilm/maison/etat", "value_template": "{{ (value.split(';')[2] | float(0) / 1000) | round(3) }}", "last_reset_value_template": "{% set h = value.split(';')[0] %}{% set t = today_at(h[:2] ~ ':' ~ h[2:]) %}{{ (t - timedelta(days=1) if t > now() else t).isoformat() }}", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total", "device": {"identifiers": ["bouilloire"], "name": "Bouilloire", "suggested_area": "Cuisine"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_ems_conseils/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Conseils", "unique_id": "nilm_ems_conseils", "state_topic": "nilm/maison/conseils", "value_template": "{{ value_json | count }}", "json_attributes_topic": "nilm/maison/conseils", "json_attributes_template": "{{ {'conseils': value_json, 'gain_total_eur_an': (value_json | sum(attribute='gain_eur_an')) | round(0)} | tojson }}", "icon": "mdi:lightbulb-on-outline", "device": {"identifiers": ["ems_nilm"], "name": "EMS"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_frigo_energie/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Énergie estimée", "unique_id": "nilm_frigo_energie", "state_topic": "nilm/maison/etat", "value_template": "{{ (value.split(';')[1] | float(0) / 1000) | round(3) }}", "last_reset_value_template": "{% set h = value.split(';')[0] %}{% set t = today_at(h[:2] ~ ':' ~ h[2:]) %}{{ (t - timedelta(days=1) if t > now() else t).isoformat() }}", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total", "device": {"identifiers": ["frigo"], "name": "Frigo", "suggested_area": "Cuisine"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_frigo_puissance/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Puissance moyenne", "unique_id": "nilm_frigo_puissance", "state_topic": "nilm/maison/etat", "value_template": "{{ (value.split(';')[1] | float(0) * 4) | round(0) }}", "unit_of_measurement": "W", "device_class": "power", "state_class": "measurement", "expire_after": 1800, "device": {"identifiers": ["frigo"], "name": "Frigo", "suggested_area": "Cuisine"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_lave_linge_energie/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Énergie estimée", "unique_id": "nilm_lave_linge_energie", "state_topic": "nilm/maison/etat", "value_template": "{{ (value.split(';')[3] | float(0) / 1000) | round(3) }}", "last_reset_value_template": "{% set h = value.split(';')[0] %}{% set t = today_at(h[:2] ~ ':' ~ h[2:]) %}{{ (t - timedelta(days=1) if t > now() else t).isoformat() }}", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total", "device": {"identifiers": ["lave_linge"], "name": "Lave-linge", "suggested_area": "Salle de bain"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_lave_vaisselle_energie/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Énergie estimée", "unique_id": "nilm_lave_vaisselle_energie", "state_topic": "nilm/maison/etat", "value_template": "{{ (value.split(';')[4] | float(0) / 1000) | round(3) }}", "last_reset_value_template": "{% set h = value.split(';')[0] %}{% set t = today_at(h[:2] ~ ':' ~ h[2:]) %}{{ (t - timedelta(days=1) if t > now() else t).isoformat() }}", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total", "device": {"identifiers": ["lave_vaisselle"], "name": "Lave-vaisselle", "suggested_area": "Cuisine"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_non_identifie/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Non identifié", "unique_id": "nilm_non_identifie", "state_topic": "nilm/maison/etat", "value_template": "{% set v = value.split(';') | map('float', 0) | list %}{{ ((v[5] - v[1] - v[2] - v[3] - v[4]) / 1000) | round(3) }}", "last_reset_value_template": "{% set h = value.split(';')[0] %}{% set t = today_at(h[:2] ~ ':' ~ h[2:]) %}{{ (t - timedelta(days=1) if t > now() else t).isoformat() }}", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total", "device": {"identifiers": ["maison_nilm"], "name": "Maison (NILM)"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/sensor/nilm_total_energie/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Énergie totale", "unique_id": "nilm_total_energie", "state_topic": "nilm/maison/etat", "value_template": "{{ (value.split(';')[5] | float(0) / 1000) | round(3) }}", "last_reset_value_template": "{% set h = value.split(';')[0] %}{% set t = today_at(h[:2] ~ ':' ~ h[2:]) %}{{ (t - timedelta(days=1) if t > now() else t).isoformat() }}", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total", "device": {"identifiers": ["maison_nilm"], "name": "Maison (NILM)"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/switch/nilm_chauffage_relais/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Relais", "unique_id": "nilm_chauffage_relais", "command_topic": "nilm/maison/cmd/chauffage", "state_topic": "nilm/maison/cmd/chauffage/etat", "qos": 1, "retain": true, "optimistic": false, "icon": "mdi:radiator", "device": {"identifiers": ["chauffage_relais"], "name": "Radiateur chambre"}}{% endraw %}
+  - action: mqtt.publish
+    data:
+      topic: homeassistant/switch/nilm_chauffe_eau_relais/config
+      retain: true
+      payload: |-
+        {% raw %}{"name": "Relais", "unique_id": "nilm_chauffe_eau_relais", "command_topic": "nilm/maison/cmd/chauffe_eau", "state_topic": "nilm/maison/cmd/chauffe_eau/etat", "qos": 1, "retain": true, "optimistic": false, "icon": "mdi:water-boiler", "device": {"identifiers": ["chauffe_eau"], "name": "Chauffe-eau"}}{% endraw %}
