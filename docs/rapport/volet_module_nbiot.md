@@ -4,16 +4,16 @@ Partie B du projet (Merveil Joresse N'Goulou Wamena), 10 décembre 2026.
 
 ## En bref
 
-Le boîtier n'a ni Wi-Fi ni câble réseau : il parle au serveur par le réseau mobile NB-IoT, grâce au module ST87M01 de STMicroelectronics. La partie B a choisi et étudié ce module, obtenu l'accès Internet de la carte SIM, puis établi et testé sur le kit d'évaluation la façon de se connecter au serveur, d'envoyer les mesures et de recevoir les ordres.
+Le boîtier n'a ni Wi-Fi ni câble réseau : il parle au serveur par le réseau mobile NB-IoT, grâce au module ST87M01 de STMicroelectronics. Ce module a été proposé par ST. La partie B l'a étudié, a obtenu l'accès Internet de la carte SIM, puis a établi et testé sur le kit d'évaluation la façon de se connecter au serveur, d'envoyer les mesures et de recevoir les ordres.
 
-- **Ce qui marche** : le module se connecte au broker MQTT du serveur en chiffré (TLS), envoie les mesures, reçoit le planning de l'EMS et les ordres de Home Assistant, puis confirme l'état des relais. Dernier essai le 9 décembre 2026 : 4 cycles chiffrés sur 4, de 15 à 20 secondes chacun (84 s une fois, à cause d'un changement d'antenne en cours de connexion).
+- **Ce qui marche** : le module se connecte au broker MQTT du serveur en chiffré (TLS), envoie les mesures, reçoit le planning de l'EMS et les ordres de Home Assistant, puis confirme l'état des relais. Dernier essai le 9 décembre 2026 : 4 cycles chiffrés sur 4, de 15 à 20 secondes chacun (84 s une fois, à cause d'un changement de cellule pendant la connexion).
 - **Comment** : le module ne reste pas connecté. Il se réveille, échange, se déconnecte et se rendort. Une connexion par heure au quotidien, toutes les 15 minutes pendant la démonstration.
 - **Combien** : environ 4,9 ko de données par connexion chiffrée, mesurés sur le portail de l'opérateur. Une connexion par heure utilise environ 18 % du forfait de 50 Mo d'ici mi-février.
 - **Reste à faire** : faire tourner le pilote du module, écrit en C et testé sur PC, sur la carte de Bastian (en cours le 10 décembre), puis envoyer les vraies mesures de la carte.
 
 ## Pourquoi le NB-IoT
 
-**La demande.** Le sujet de STMicroelectronics impose une remontée des données par le réseau NB-IoT, avec le module ST87M01. À la demande d'Éric Djakam, nous avons comparé le NB-IoT aux protocoles déjà présents dans les maisons, en les rangeant par étage du modèle OSI.
+**La demande.** Le sujet de STMicroelectronics impose une remontée des données par le réseau NB-IoT et propose pour cela le module ST87M01. À la demande d'Éric Djakam, nous avons comparé le NB-IoT aux protocoles déjà présents dans les maisons, en les rangeant par étage du modèle OSI.
 
 | Étage | Protocole | Pour notre boîtier |
 | --- | --- | --- |
@@ -22,6 +22,9 @@ Le boîtier n'a ni Wi-Fi ni câble réseau : il parle au serveur par le réseau 
 | Application | MQTT | retenu : intégré au module et compris par Home Assistant |
 | Application | CoAP, LwM2M | plus légers, sur UDP : piste pour une version optimisée |
 | Application | Matter, EEBus | restent dans la maison, avec un contrôleur local |
+| Application | Modbus | lecture des registres d'un appareil (RS-485 ou TCP) : option pour un vrai onduleur |
+
+**Du compteur au boîtier.** Pour connaître la consommation et le tarif en cours, le boîtier lit le compteur Linky par sa sortie TIC : un câble, une trame par seconde avec la puissance, les index, le tarif et la couleur Tempo. Chain 2 joue le même rôle en Italie. Meters and More, lui, relie le compteur au distributeur et n'est pas accessible depuis la maison.
 
 **Ce qu'il faut retenir.** Le NB-IoT n'est pas un concurrent de Matter ou d'EEBus : c'est un transport, sur lequel circule ici MQTT. Il fonctionne même si l'Internet de la maison est coupé et consomme très peu, mais il ne parle pas aux appareils de la maison : pour eux, le boîtier utilise la TIC du compteur et des relais câblés. Décision consignée dans l'[ADR 0002](../adr/0002-nbiot-liaison-boitier-serveur.md).
 
@@ -29,7 +32,7 @@ Le boîtier n'a ni Wi-Fi ni câble réseau : il parle au serveur par le réseau 
 
 ## Comment ça marche
 
-![La chaîne complète ; en couleur, le trajet du planning](../figures/chaine_flexibilite.png)
+![La liaison de la partie B, de la carte au broker ; en bleu, ce que la partie B a réglé](../figures/chaine_module_nbiot.png)
 
 La carte NUCLEO pilote le module par une liaison série, avec des commandes texte (« commandes AT »). Le module passe par l'antenne de l'opérateur, puis par Internet jusqu'au broker MQTT, sur le serveur Azure de Mathieu. Le broker transmet les mesures à Home Assistant et à l'EMS ; il garde le planning et les ordres en mémoire (*retain*) jusqu'à la prochaine connexion du boîtier.
 
@@ -93,7 +96,7 @@ La différence vient de la poignée de main TLS, refaite à chaque connexion. Ce
 Le 9 décembre, la procédure validée sur le kit a été écrite en C, dans un pilote indépendant du matériel (`firmware/nilm_carte/st87m01.c`). Il se branche sur l'envoi groupé de Bastian à la place de ses fonctions de liaison : ouvrir la connexion, publier, fermer.
 
 - **Ce qu'il fait** : vérification du réglage réseau au démarrage, connexion chiffrée, envoi des mesures, abonnement aux sujets exacts, transmission des ordres reçus à l'application de la carte, déconnexion.
-- **Quand ça se passe mal** : il essaie d'abord un ping ; sans réponse, il relance la radio ; en dernier recours, il redémarre le module (avec sauvegarde). Les délais tiennent compte des cas observés, comme les 58 s d'une connexion pendant un changement d'antenne.
+- **Quand ça se passe mal** : il essaie d'abord un ping ; sans réponse, il relance la radio ; en dernier recours, il redémarre le module (avec sauvegarde). Les délais tiennent compte des cas observés, comme les 58 s d'une connexion pendant un changement de cellule.
 - **Testé sur PC** : 14 cas, avec un faux module qui reproduit les réponses et les pannes vues sur le kit (coupure du réseau, pile MQTT bloquée, réglage perdu, message refusé).
 - **Branchement** : le kit du module reste à côté de la carte, relié par trois fils (réception, émission, masse) sur l'UART3 de la NUCLEO. Le shield du module ne peut pas être enfiché directement : plusieurs de ses broches tombent sur la jauge de LED, le relais du chauffe-eau et la mesure du courant de Bastian.
 
@@ -133,6 +136,7 @@ Le prototype ne compte qu'un boîtier, réglé à la main. Pour un vrai déploie
 | Commande AT | ligne de texte envoyée au module pour lui donner un ordre ; il répond `OK` ou par un code d'erreur |
 | Broker MQTT | serveur qui reçoit les petits messages des machines et les transmet à ceux qui les attendent |
 | Certificat | carte d'identité numérique du serveur, que le module vérifie avant d'envoyer quoi que ce soit |
+| Cellule | zone couverte par une antenne de l'opérateur ; le module peut passer de l'une à l'autre |
 | dBm | unité de puissance du signal reçu : −44 dBm est très bon, −116 dBm est la limite du module |
 | FOTA | mise à jour du programme à distance, par le réseau |
 | Keep-alive | petit message envoyé régulièrement pour dire au serveur que la connexion est toujours vivante |
