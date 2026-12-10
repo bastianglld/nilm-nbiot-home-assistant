@@ -81,7 +81,7 @@ Le forfait de la SIM du kit est de 50 Mo sur 6 mois. Avant les essais, nous avio
 | en clair (essais) | environ 1,85 ko |
 | chiffré (TLS) | environ 4,9 ko |
 
-La différence vient de la poignée de main TLS, refaite à chaque connexion. Ce coût dépend donc du nombre de connexions, pas du nombre de mesures. Projection en TLS jusqu'à mi-février :
+La différence vient de la poignée de main TLS, refaite à chaque connexion. L'estimation de départ (2,7 ko par connexion TLS) était trop optimiste ; la mesure (4,9 ko) a confirmé le choix d'une connexion par heure. Ce coût dépend donc du nombre de connexions, pas du nombre de mesures. Projection en TLS jusqu'à mi-février :
 
 | Fréquence | Part du forfait |
 | --- | --- |
