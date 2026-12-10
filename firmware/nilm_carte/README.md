@@ -60,6 +60,93 @@ Le pilote du ST87M01 (partie B) n'aura qu'à les remplacer : connexion au broker
 
 Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, message urgent, réseau absent puis revenu, publication ratée au milieu, file pleine, messages trop longs, confirmation pendant une connexion, cadence d'un quart d'heure, niveau de la batterie en fin de connexion). Le programme complet compilé sur PC est vérifié par `tests.test_pilotage_c` (dont le niveau de la batterie heure par heure et la cadence de démo).
 
+## Pilote du module ST87M01 (partie B)
+
+[`st87m01.c`](st87m01.c) et [`st87m01.h`](st87m01.h) remplacent les trois fonctions `liaison_ouvrir()`, `liaison_publier()` et `liaison_fermer()` de `appli_nilm.c` par le vrai module. Ils reprennent le cycle validé sur le kit (script [`cycle_st87m01.py`](../tests_st87m01/cycle_st87m01.py), essais des 26 et 27 novembre) :
+
+| Fonction | Commandes AT | Remarque |
+|---|---|---|
+| `st87_ouvrir()` | si besoin : `AT`, `AT#SLEEPMODE=0`, `AT+CGDCONT?` (APN réécrit s'il s'est effacé), `AT+CEREG?`, `AT+CGPADDR=5` ou `AT+CFUN=0/1` ; puis `AT#MQTTCFG`, `AT#SOCKETCREATE=5,0,TCP,,60,60,0,2,1`, `AT#MQTTCONNECT` (port 8884), `AT#MQTTSUB` sur les topics exacts, lecture des `#MQTTRECV` pendant 5 s | Entre deux connexions, le module reste attaché en PSM : pas de `AT+CFUN` |
+| `st87_publier()` | `AT#MQTTPUB=<topic>,"<message>",3,1,0` | Transmet d'abord les commandes reçues à `appli_message_recu()` : la confirmation du relais part dans la même connexion |
+| `st87_fermer()` | `AT#MQTTDISC` | Ferme aussi la socket |
+| En cas d'échec d'ouverture | ping ; sans réponse, `AT+CFUN=0/1` et 30 s (2 fois au plus) ; sinon `AT#RESET=1` ; puis nouvel essai (2 reprises au plus) | Si rien ne marche, `st87_ouvrir()` renvoie -1 : l'envoi groupé garde les messages et réessaie à la mesure suivante |
+
+Le pilote ne dépend pas du matériel : la liaison série et l'horloge passent par `st87_es_t`. Branchement dans `appli_nilm.c` (à valider avec Bastian sur la carte) :
+
+```c
+#include "st87m01.h"
+#include "identifiants_broker.h"   /* ST87_BROKER, ST87_UTILISATEUR, ST87_MDP : fichier local, jamais dans le dépôt */
+
+extern UART_HandleTypeDef huart3;   /* USART3 : PD9 = D0 (RX), PD8 = D1 (TX), manuel UM3417 table 19 */
+#define huart_module huart3
+static st87_t module;
+
+static int module_ecrire(const char *t)
+{
+  return HAL_UART_Transmit(&huart_module, (uint8_t *)t, (uint16_t)strlen(t), 1000) == HAL_OK ? 0 : -1;
+}
+static int module_lire_ligne(char *l, size_t taille, uint32_t delai_ms)   /* une ligne, sans \r\n */
+{
+  size_t n = 0;
+  uint32_t t0 = HAL_GetTick();
+  while (HAL_GetTick() - t0 < delai_ms) {
+    uint8_t c;
+    if (HAL_UART_Receive(&huart_module, &c, 1, 10) != HAL_OK) continue;
+    if (c == '\n') { l[n] = 0; return 1; }
+    if (c != '\r' && n < taille - 1) l[n++] = (char)c;
+  }
+  return 0;
+}
+static uint32_t module_maintenant(void) { return HAL_GetTick(); }
+static void module_attendre(uint32_t ms) { HAL_Delay(ms); }
+static void module_journal(const char *t)   /* commandes AT et réponses vers le PC (premiers essais) */
+{
+  char l[ST87_LIGNE_MAX + 16];
+  snprintf(l, sizeof l, "MODULE %s\r\n", t);
+  envoyer_message(l);
+}
+
+/* dans appli_init(), à la place de envoi_init(&envoi, &LIAISON) : */
+  st87_config_t cfg;
+  st87_config_defaut(&cfg);               /* 8884, TLS profil 2, topics plan / chauffe_eau / chauffage */
+  cfg.broker = ST87_BROKER;
+  cfg.utilisateur = ST87_UTILISATEUR;
+  cfg.mdp = ST87_MDP;
+  const st87_es_t es = { module_ecrire, module_lire_ligne, module_maintenant, module_attendre,
+                         appli_message_recu, module_journal };   /* NULL une fois au point */
+  st87_init(&module, &es, &cfg);
+  const envoi_liaison_t liaison = { st87_ouvrir, st87_publier, st87_fermer };
+  envoi_init(&envoi, &liaison);
+```
+
+Broches du shield (manuel EVKITST87M01-2, figure 5) et de la NUCLEO-N657X0-Q (manuel UM3417, tables 18 et 19) :
+
+| Arduino | Nucleo | Shield ST87M01 | Déjà utilisé par la carte ([`pilotage`](../pilotage/README.md)) |
+|---|---|---|---|
+| D0 | PD9, `USART3_RX` | K209-1 `UART_RXD` : ce que le module envoie | — |
+| D1 | PD8, `USART3_TX` | K209-2 `UART_TXD` : les commandes AT | — |
+| D2 | PD0 | K209-3 `MOD_GPIO_18` | `JAUGE1` (LED) ⚠️ |
+| D3 | PE9 | K209-4 `MOD_GPIO_17` | `JAUGE2` (LED) ⚠️ |
+| D4 | PE0 | K209-5 `MOD_GPIO_10` | `JAUGE3` (LED) ⚠️ |
+| D5, D6, D7 | PE10, PD5, PE11 | non reliés | `JAUGE4`, `JAUGE5`, `RELAIS_BAT` |
+| D8 | PD12 | K207-1 `MODEM_WAKE-UP` | `RELAIS_CE` (chauffe-eau) ⚠️ |
+| D9 | PD7 | K207-2 `MODEM_RESETn` (actif à l'état bas) | — |
+| D10 à D13, D14 et D15 | | SPI et I2C du module | — |
+| A0 | PA8 (ADC1 canal 5) | K206-1 `MOD_GPIO_26` | **mesure du courant** ([`mesure_vi`](../mesure_vi/README.md)) ⚠️ |
+| A1 à A5 | | non reliés | A1 : mesure de la tension |
+
+L'USART3 n'est pas celui du port série du ST-LINK (USART1, PE5/PE6, `COM1`), qui reste libre pour la TIC et les essais sur PC. UART du module : 115 200 bauds, 8N1, sans contrôle de flux.
+
+**Conflits si le shield est enfiché sur la Nucleo (ou sur le shield Grove)** : D8 commanderait à la fois le relais du chauffe-eau et la broche de réveil du module, D2 à D4 relieraient trois LED de la jauge à des broches du module, et A0 (mesure du courant) serait relié à une broche du module. Les signaux à déplacer pour enficher : LED 1 à 3, relais du chauffe-eau, mesure du courant (broches libres côté shield : A2 à A5, ou connecteurs ST morpho). Deux solutions, à choisir avec Bastian :
+- **pour les premiers essais (conseillé)** : ne pas enficher le shield. Le kit reste alimenté par son câble USB, interrupteur UART sur « carte associée », et trois fils seulement : Nucleo D0 (PD9) → K209 broche 1, Nucleo D1 (PD8) → K209 broche 2, GND → GND ;
+- **pour le boîtier final** : déplacer le relais du chauffe-eau et les LED 1 à 3 sur des broches libres (connecteurs ST morpho), puis enficher le shield (cavaliers J201 2-3, J207 1-2, J209 2-3 pour l'alimentation par la Nucleo, manuel du kit tableau 2) ; ne pas configurer D9 en sortie basse (le module resterait en reset).
+
+Autres points avant le premier essai :
+- l'autorité de l'équipe est déjà chargée dans le profil 2 du module (27 novembre) ;
+- `AT#SLEEPMODE=0` coupe la veille de la liaison série : à revoir pour la consommation, quand la carte saura réveiller le module par sa broche WAKE_UP.
+
+Test : `python -m unittest tests.test_st87m01_c` : le pilote compilé dialogue avec le faux module du kit ([`faux_st87m01.py`](../tests_st87m01/faux_st87m01.py)), branché sous l'envoi groupé comme sur la carte (cycle TLS, une connexion par heure, APN effacé, accès Internet perdu puis rétabli, pile bloquée puis remise à zéro, commandes confirmées dans la même connexion, mot de passe absent du journal).
+
 ## Générer le modèle pour le Cortex-M55
 
 Sans l'option `--st-neural-art`, ST Edge AI génère du code pour le processeur seul (quelques dizaines de ms par calcul, pour un calcul toutes les 15 minutes). Le NPU viendra ensuite.
