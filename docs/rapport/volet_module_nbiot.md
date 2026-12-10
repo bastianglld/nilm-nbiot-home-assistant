@@ -99,7 +99,7 @@ Le 9 décembre, la procédure validée sur le kit a été écrite en C, dans un 
 - **Ce qu'il fait** : vérification du réglage réseau au démarrage, connexion chiffrée, envoi des mesures, abonnement aux sujets exacts, transmission des ordres reçus à l'application de la carte, déconnexion.
 - **Quand ça se passe mal** : il essaie d'abord un ping ; sans réponse, il relance la radio ; en dernier recours, il redémarre le module (avec sauvegarde). Les délais tiennent compte des cas observés, comme les 58 s d'une connexion pendant un changement de cellule.
 - **Testé sur PC** : 14 cas, avec un faux module qui reproduit les réponses et les pannes vues sur le kit (coupure du réseau, pile MQTT bloquée, réglage perdu, message refusé).
-- **Branchement** : le kit du module reste à côté de la carte, relié par trois fils (réception, émission, masse) sur l'UART3 de la NUCLEO. Le shield du module ne peut pas être enfiché directement : plusieurs de ses broches tombent sur la jauge de LED, le relais du chauffe-eau et la mesure du courant de Bastian.
+- **Branchement** : le kit du module reste à côté de la carte, relié par trois fils (réception, émission, masse) sur l'USART3 de la NUCLEO (broches D0 et D1). Le shield du module ne peut pas être enfiché directement : plusieurs de ses broches tombent sur la jauge de LED, le relais du chauffe-eau et la mesure du courant de Bastian.
 
 État au 10 décembre : le pilote est en cours d'intégration sur la carte avec Bastian.
 
