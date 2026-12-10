@@ -187,7 +187,8 @@ if __name__ == "__main__":
 def compiler_essai(sortie: Path, *options: str) -> None:
     """Compile le programme complet de la carte pour le PC (essai_appli_pc.c), avec des réglages -D… en plus."""
     fw = RACINE / "firmware"
-    subprocess.run(["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DNILM_AFFICHER_DUREE=0", *options,
+    subprocess.run(["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DNILM_AFFICHER_DUREE=0", "-DLIAISON_ST87M01=0",
+                    *options,
                     "-I", str(DOSSIER / "essai_pc"), "-I", str(DOSSIER), "-I", str(fw / "nilm_carte"),
                     "-I", str(fw / "tic"), "-I", str(fw / "mesure_vi"),
                     str(DOSSIER / "essai_appli_pc.c"), str(DOSSIER / "pilotage.c"), str(DOSSIER / "batterie_virtuelle.c"),
@@ -278,20 +279,22 @@ class AppliSurPC(unittest.TestCase):
         self.assertTrue(all(b.endswith(";0") for b in par_heure[17]))
         self.assertIn("0151;100;1", batteries)
         self.assertEqual(min(int(b.split(";")[1]) for b in batteries), 10)
-        self.assertEqual(len(batteries), len(connexions) - 1)   # sauf la 2e confirmation de 12 h, même minute
+        # les deux confirmations de 12 h (même minute) partent dans une seule connexion : batterie dans chacune
+        self.assertEqual(len(batteries), len(connexions))
+        # les confirmations d'une minute partent ensemble, après les lignes RELAIS / BATTERIE de cette minute
         attendu = [
-            "MQTT nilm/maison/cmd/chauffe_eau/etat OFF", "RELAIS 1200 chauffe_eau OFF (secours)",
-            "MQTT nilm/maison/cmd/chauffage/etat ON", "RELAIS 1200 chauffage ON (secours)", "BATTERIE 1200 repos",
+            "RELAIS 1200 chauffe_eau OFF (secours)", "RELAIS 1200 chauffage ON (secours)", "BATTERIE 1200 repos",
+            "MQTT nilm/maison/cmd/chauffe_eau/etat OFF", "MQTT nilm/maison/cmd/chauffage/etat ON",
             "RECU nilm/maison/cmd/plan : planning ok", "RECU nilm/maison/cmd/plan : REJETE",
-            "MQTT nilm/maison/cmd/chauffe_eau/etat ON", "RELAIS 2200 chauffe_eau ON (secours)",
+            "RELAIS 2200 chauffe_eau ON (secours)", "MQTT nilm/maison/cmd/chauffe_eau/etat ON",
             "BATTERIE 0000 charge",
-            "MQTT nilm/maison/cmd/chauffe_eau/etat OFF", "RELAIS 0200 chauffe_eau OFF (plan)",
-            "BATTERIE 0200 repos", "BATTERIE 0600 decharge",
+            "RELAIS 0200 chauffe_eau OFF (plan)", "BATTERIE 0200 repos", "MQTT nilm/maison/cmd/chauffe_eau/etat OFF",
+            "BATTERIE 0600 decharge",
             "RECU nilm/maison/cmd/chauffe_eau : ordre ok",
-            "MQTT nilm/maison/cmd/chauffe_eau/etat ON", "RELAIS 1014 chauffe_eau ON (ordre)",
+            "RELAIS 1014 chauffe_eau ON (ordre)", "MQTT nilm/maison/cmd/chauffe_eau/etat ON",
             "RECU nilm/maison/cmd/chauffe_eau : ordre deja recu",
             "RECU nilm/maison/cmd/chauffage : ordre ok",
-            "MQTT nilm/maison/cmd/chauffage/etat OFF", "RELAIS 1259 chauffage OFF (ordre)",
+            "RELAIS 1259 chauffage OFF (ordre)", "MQTT nilm/maison/cmd/chauffage/etat OFF",
             "RECU nilm/maison/cmd/chauffe_eau/etat : ignore", "BATTERIE 1700 repos"]
         self.assertEqual(lignes, attendu)
         self.assertGreater(sum(l.startswith("NILM ") for l in sortie.splitlines()), 100)   # le NILM tourne toujours
@@ -334,3 +337,28 @@ class AppliSurPC(unittest.TestCase):
         self.assertGreater(len(nilm), 5)
         self.assertEqual([c[0][len("MQTT nilm/maison/etat "):] for c in connexions], nilm)   # une par mesure
         self.assertTrue(all(len(c) == 2 and c[1].startswith(BATTERIE) for c in connexions))
+
+    def test_retard_tic_rattrape_avant_de_se_connecter(self):
+        """Trames reçues par rafales de 32 ko (~100 trames, comme après une connexion du module de 100 s en
+        accéléré) : la carte traite son retard avant de se connecter, et les mesures prêtes entre-temps partent
+        ensemble (10 décembre : deux connexions ratées de suite avaient fait déborder le tampon de la TIC)."""
+        fw = RACINE / "firmware"
+        tmp = Path(tempfile.mkdtemp())
+        essai, flux = tmp / "essai_rafale", tmp / "flux.bin"
+        compiler_essai(essai, "-DMESURES_PAR_CONNEXION=1")
+        subprocess.run([sys.executable, str(fw / "tic" / "simulateur_tic.py"), "envoyer", "--sortie", str(flux),
+                        "--puissance", "800", "--debut", "2026-01-20 12:00:00", "--accel", "60", "--nb", "600"],
+                       check=True, capture_output=True)
+        lent = subprocess.run([str(essai), str(flux)], check=True, capture_output=True, text=True).stdout
+        rafales = subprocess.run([str(essai), str(flux), "32768"], check=True, capture_output=True, text=True).stdout
+        nilm = [l.strip() for l in lent.splitlines() if l.startswith("NILM ")]
+        self.assertGreater(len(nilm), 15)
+        self.assertEqual([l.strip() for l in rafales.splitlines() if l.startswith("NILM ")], nilm)   # rien de perdu
+        mesures = [m for c in connexions_de(self, rafales) for m in c if m.startswith("MQTT nilm/maison/etat ")]
+        self.assertEqual([m[len("MQTT nilm/maison/etat "):] for m in mesures], [n[len("NILM "):] for n in nilm])
+        # une connexion par mesure octet par octet ; par rafales, les mesures du retard partent ensemble
+        par_mesure = [c for c in connexions_de(self, lent) if c[0].startswith("MQTT nilm/maison/etat ")]
+        groupees = [c for c in connexions_de(self, rafales) if c[0].startswith("MQTT nilm/maison/etat ")]
+        self.assertEqual(len(par_mesure), len(nilm))
+        self.assertLess(len(groupees), len(nilm) // 3)
+        self.assertTrue(any(sum(m.startswith("MQTT nilm/maison/etat ") for m in c) >= 5 for c in groupees))
