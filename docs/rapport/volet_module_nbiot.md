@@ -9,7 +9,8 @@ Le boîtier n'a ni Wi-Fi ni câble réseau : il parle au serveur par le réseau 
 - **Ce qui marche** : le module se connecte au broker MQTT du serveur en chiffré (TLS), envoie les mesures, reçoit le planning de l'EMS et les ordres de Home Assistant, puis confirme l'état des relais. Dernier essai le 9 décembre 2026 : 4 cycles chiffrés sur 4, de 15 à 20 secondes chacun (84 s une fois, à cause d'un changement de cellule pendant la connexion).
 - **Comment** : le module ne reste pas connecté. Il se réveille, échange, se déconnecte et se rendort. Une connexion par heure au quotidien, toutes les 15 minutes pendant la démonstration.
 - **Combien** : environ 4,9 ko de données par connexion chiffrée, mesurés sur le portail de l'opérateur. Une connexion par heure utilise environ 18 % du forfait de 50 Mo d'ici mi-février.
-- **Reste à faire** : faire tourner le pilote du module, écrit en C et testé sur PC, sur la carte de Bastian (en cours le 10 décembre), puis envoyer les vraies mesures de la carte.
+- **Depuis la carte** : le 10 décembre, la carte NUCLEO a fait son premier cycle chiffré complet avec le pilote du module, en 17 secondes ; son message est arrivé dans Home Assistant.
+- **Reste à faire** : envoyer les vraies mesures du NILM et la confirmation des relais depuis la carte.
 
 ## Pourquoi le NB-IoT
 
@@ -101,7 +102,17 @@ Le 9 décembre, la procédure validée sur le kit a été écrite en C, dans un 
 - **Testé sur PC** : 14 cas, avec un faux module qui reproduit les réponses et les pannes vues sur le kit (coupure du réseau, pile MQTT bloquée, réglage perdu, message refusé).
 - **Branchement** : le kit du module reste à côté de la carte, relié par trois fils (réception, émission, masse) sur l'USART3 de la NUCLEO (broches D0 et D1). Le shield du module ne peut pas être enfiché directement : plusieurs de ses broches tombent sur la jauge de LED, le relais du chauffe-eau et la mesure du courant de Bastian.
 
-État au 10 décembre : le pilote est en cours d'intégration sur la carte avec Bastian.
+**Premier essai sur la carte (10 décembre).** Bastian a intégré le pilote dans le programme de la carte, sans le modifier. Un cycle complet a réussi en 17 secondes :
+
+| Étape | Résultat |
+| --- | --- |
+| démarrage | module identifié, réglage réseau présent, déjà inscrit sur le réseau : pas de relance radio |
+| connexion chiffrée au broker (port 8884) | acceptée ; le mot de passe n'apparaît pas dans le journal de la carte |
+| abonnement | planning de l'EMS du jour et ordre « chauffe-eau ON » reçus, transmis à l'application de la carte |
+| publication de la disponibilité (`online`) | reçue dans Home Assistant à 11 h 16 |
+| déconnexion | propre |
+
+Pas encore vu sur la carte : l'envoi d'une vraie mesure du NILM et la confirmation de l'état du relais. Ils dépendent de l'application de la carte, que le pilote sait déjà servir (vérifié par les tests sur PC).
 
 ## Et pour des milliers de boîtiers ?
 
@@ -118,14 +129,14 @@ Le prototype ne compte qu'un boîtier, réglé à la main. Pour un vrai déploie
 
 **Limites**
 
-- Tous les essais ont été faits sur le kit d'évaluation, à la fac et à domicile, jamais au tableau électrique d'une maison.
+- Tous les essais ont été faits sur le kit d'évaluation, relié au PC ou à la carte, à la fac et à domicile, jamais au tableau électrique d'une maison.
 - Le volume par cycle est attribué aux essais d'après la taille des sessions sur le portail de l'opérateur ; le portail ne permet pas de relier une session à un essai avec certitude.
 - La consommation électrique est une estimation, faute de matériel de mesure adapté.
 - Deux comportements du module ne sont pas documentés par ST (abonnement générique et message de maintien) : nous les avons contournés, sans pouvoir les expliquer.
 
 **Ce qui reste à faire**
 
-1. Faire tourner le pilote sur la carte et voir une vraie mesure arriver dans Home Assistant (avec Bastian, semaine du 7 décembre).
+1. Envoyer une vraie mesure du NILM et la confirmation du relais depuis la carte (avec Bastian).
 2. Envoyer les données du compteur lues par la carte (avec Bastian).
 3. Créer un compte par boîtier sur le broker (avec Mathieu).
 4. Journées de mesure, puis démonstration (date à fixer).
