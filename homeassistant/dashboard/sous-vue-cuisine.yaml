@@ -46,7 +46,7 @@ sections:
       rows: 2
   - type: statistic
     name: Lave-vaisselle
-    entity: sensor.lave_vaisselle_energie_lv
+    entity: sensor.lave_vaisselle_energie_estimee
     icon: mdi:flash
     period:
       calendar:
@@ -128,7 +128,7 @@ sections:
     - entity: sensor.energie_four
       name: Four
       color: '#FF6E40'
-    - entity: sensor.lave_vaisselle_energie_lv
+    - entity: sensor.lave_vaisselle_energie_estimee
       name: Lave-vaisselle
       color: '#FFD740'
 - type: grid
@@ -176,7 +176,7 @@ sections:
     - entity: sensor.energie_four
       name: Four
       color: '#FF6E40'
-    - entity: sensor.lave_vaisselle_energie_lv
+    - entity: sensor.lave_vaisselle_energie_estimee
       name: Lave-vaisselle
       color: '#FFD740'
 - type: grid
@@ -225,7 +225,7 @@ sections:
     - entity: sensor.energie_four
       name: Four
       color: '#FF6E40'
-    - entity: sensor.lave_vaisselle_energie_lv
+    - entity: sensor.lave_vaisselle_energie_estimee
       name: Lave-vaisselle
       color: '#FFD740'
 - type: grid
