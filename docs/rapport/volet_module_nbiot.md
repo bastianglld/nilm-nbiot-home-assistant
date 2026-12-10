@@ -52,8 +52,9 @@ Les essais ont été menés sur le kit d'évaluation EVKITST87M01-2, d'abord à 
 
 | Obstacle | Cause | Solution |
 | --- | --- | --- |
+| Le réseau refuse le module (5 et 6 novembre) | la SIM n'était pas encore activée par l'opérateur (Wireless Logic) | SIM enregistrée et activée le 6 novembre ; le module s'attache aussitôt |
 | Attaché au réseau, mais rien ne sort vers Internet (6 au 18 novembre) | la SIM doit s'identifier auprès du réseau privé de l'opérateur, avec des identifiants fournis dans le fichier d'activation et qui n'avaient pas été repérés | identifiants saisis et sauvegardés dans le module ; confirmé avec ST lors d'un appel le 19 novembre |
-| Premier ping parfois sans réponse | le premier paquet après un repos peut mettre plus de 20 s | délai porté à 120 s : toutes les séries réussissent |
+| Premier ping parfois sans réponse | cause probable, non prouvée : le premier paquet après un repos peut mettre plus de 20 s | délai porté à 120 s : toutes les séries réussissent |
 | Réglage du réseau perdu (25 novembre) | redémarrage du module sans sauvegarde | vérifier ce réglage à chaque démarrage, et toujours redémarrer avec sauvegarde |
 | Mesure coupée à 4 caractères | le « ; » du message sépare deux commandes AT | message placé entre guillemets |
 | Ordres reçus mais jamais affichés | avec un abonnement générique (`nilm/maison/cmd/+`), le module accuse réception sans montrer le message ; ce n'est pas documenté par ST | abonnement à chaque sujet par son nom exact |
