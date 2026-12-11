@@ -152,6 +152,33 @@ class Pilotage(unittest.TestCase):
         self.assertEqual(self.msg(p, "nilm/maison/cmd/chauffe_eau", "OFF\r\n", dt.datetime(2026, 1, 22, 22, 5)), REPETE)
         self.assertEqual(self.etat(p, dt.datetime(2026, 1, 22, 22, 6)), (1, SECOURS, 0))
 
+    def test_nouvel_appui_avec_l_heure_meme_ordre(self):
+        """11 déc : OFF à 21 h, le planning rallume à 22 h, OFF de nouveau à 22 h 35. Sans l'heure de l'appui, le
+        2e OFF était pris pour le retain du 1er et ignoré : le chauffe-eau restait allumé."""
+        p = self.nouveau()
+        # plan du 22 : chauffe de 0 h à 2 h et de 22 h à 24 h
+        self.msg(p, "nilm/maison/cmd/plan", "2201;R;C00003;000000000000;22;22", dt.datetime(2026, 1, 21, 13, 30))
+        ce = "nilm/maison/cmd/chauffe_eau"
+        self.assertEqual(self.msg(p, ce, "OFF;210000", dt.datetime(2026, 1, 22, 21, 0)), ORDRE)
+        self.assertEqual(self.etat(p, dt.datetime(2026, 1, 22, 21, 30)), (0, O_ORDRE, 0))
+        self.assertEqual(self.etat(p, dt.datetime(2026, 1, 22, 22, 0)), (1, O_PLAN, 0))     # le planning rallume
+        self.assertEqual(self.msg(p, ce, "OFF;210000\r\n", dt.datetime(2026, 1, 22, 22, 30)), REPETE)   # retain
+        self.assertEqual(self.etat(p, dt.datetime(2026, 1, 22, 22, 31)), (1, O_PLAN, 0))
+        self.assertEqual(self.msg(p, ce, "OFF;223500", dt.datetime(2026, 1, 22, 22, 35)), ORDRE)     # nouvel appui
+        self.assertEqual(self.etat(p, dt.datetime(2026, 1, 22, 22, 36)), (0, O_ORDRE, 0))
+        # sans l'heure (ancien format, toujours accepté) : un 2e OFF identique reste pris pour le retain
+        self.assertEqual(self.msg(p, ce, "OFF", dt.datetime(2026, 1, 22, 22, 40)), ORDRE)
+        self.assertEqual(self.msg(p, ce, "OFF", dt.datetime(2026, 1, 22, 22, 45)), REPETE)
+
+    def test_format_des_ordres(self):
+        p = self.nouveau()
+        t = dt.datetime(2026, 1, 21, 12)
+        ce = "nilm/maison/cmd/chauffe_eau"
+        for m in ("ON;104512", "OFF;104513", "ON;", "ON;" + "9" * 21):
+            self.assertEqual(self.msg(p, ce, m, t), ORDRE, m)
+        for m in ("ONX;1", "on;1", ";ON", "OFF " + "9", "ON;" + "9" * 22, ""):
+            self.assertEqual(self.msg(p, ce, m, t), ERREUR, m)
+
     def test_radiateur_suit_le_dernier_ordre(self):
         p = self.nouveau()
         t = dt.datetime(2026, 1, 21, 9)

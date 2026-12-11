@@ -7,7 +7,7 @@ Proposition de la partie C (contenu des messages), alignée le 5 novembre 2026 s
 | Carte vers serveur | `nilm/maison/etat` | toutes les 15 min (envoyées par paquets, voir [budget de données](budget_donnees_sim.md)) | environ 20 caractères | carte, puis EMS et Home Assistant |
 | Carte vers serveur | `nilm/maison/dispo` | à la connexion ; `offline` publié par le broker si la carte disparaît | `online` / `offline`, *retain* | carte (message de dernière volonté), puis Home Assistant |
 | Serveur vers carte | `nilm/maison/cmd/plan` | une fois par jour, *retain*, QoS 1 | 32 caractères | EMS, puis carte |
-| Serveur vers carte | `nilm/maison/cmd/<appareil>` | ponctuel (facultatif), *retain*, QoS 1 | `ON` / `OFF` | Home Assistant, puis carte |
+| Serveur vers carte | `nilm/maison/cmd/<appareil>` | ponctuel (facultatif), *retain*, QoS 1 | `ON` / `OFF`, suivi de `;<heure de l'appui>` (`OFF;104512`) | Home Assistant, puis carte |
 | Carte vers serveur | `nilm/maison/cmd/<appareil>/etat` | après chaque changement d'un relais | `ON` / `OFF` | carte, puis Home Assistant |
 | Carte vers serveur | `nilm/maison/batterie` | à chaque connexion de la carte (une par heure, plus les confirmations), sans connexion en plus | 9 ou 10 caractères | carte, puis Home Assistant |
 | Serveur vers Home Assistant | `nilm/maison/conseils` | une fois par semaine, *retain* | JSON | EMS, puis Home Assistant |
@@ -19,7 +19,7 @@ La carte s'abonne en QoS 1 à chaque topic de commande **par son nom exact** (`n
 Côté carte, chaque message reçu est traité selon la fin de son topic :
 
 - `nilm/maison/cmd/plan` : planning du lendemain, décodé comme décrit plus bas (32 caractères) ;
-- `nilm/maison/cmd/<appareil>` : commande ponctuelle `ON` / `OFF` du relais de cet appareil, puis confirmation sur `nilm/maison/cmd/<appareil>/etat` ;
+- `nilm/maison/cmd/<appareil>` : commande ponctuelle `ON` / `OFF` du relais de cet appareil, puis confirmation sur `nilm/maison/cmd/<appareil>/etat` (`ON` / `OFF` seuls). Home Assistant ajoute l'heure de l'appui (`OFF;104512`, 24 caractères au plus en tout) : la carte ignore un message identique au précédent (le *retain* renvoyé à chaque connexion), et un nouvel appui doit passer même s'il redonne le même ordre. `ON` / `OFF` seuls restent acceptés ;
 - tout autre nom : ignoré. `plan` est donc un nom réservé, qui ne peut pas désigner un appareil.
 
 Droits des comptes du broker (ACL) :

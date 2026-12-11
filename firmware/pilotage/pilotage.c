@@ -167,13 +167,21 @@ int pilotage_message(pilotage_t *p, const char *topic, const char *message, int3
     }
     for (int a = 0; a < PILOTAGE_NB_APPAREILS; a++) {
         if (strcmp(nom, NOMS[a]) != 0) continue;
-        size_t n = longueur_utile(message);
+        size_t n = longueur_utile(message), mot = 0;
+        while (mot < n && message[mot] != ';') mot++;        /* « ON » ou « OFF », avant « ;<heure> » */
         uint8_t v;
-        if (n == 2 && strncmp(message, "ON", 2) == 0) v = 1;
-        else if (n == 3 && strncmp(message, "OFF", 3) == 0) v = 0;
+        if (mot == 2 && strncmp(message, "ON", 2) == 0) v = 1;
+        else if (mot == 3 && strncmp(message, "OFF", 3) == 0) v = 0;
         else return PILOTAGE_ERREUR;
+        if (n > PILOTAGE_LONGUEUR_ORDRE) return PILOTAGE_ERREUR;
         pilotage_appareil_t *ap = &p->app[a];
-        if (ap->ordre_connu && ap->dernier_ordre == v) return PILOTAGE_RECU_REPETE;
+        /* même message que le dernier ordre appliqué : c'est le retain renvoyé à chaque connexion. On compare le
+           message entier, pas seulement ON/OFF : avec l'heure de l'appui, un nouvel OFF passe même si le dernier
+           ordre était déjà OFF (11 déc : sinon, un chauffe-eau rallumé par le planning ne se recoupait plus). */
+        if (ap->ordre_connu && strlen(ap->dernier_message) == n && strncmp(ap->dernier_message, message, n) == 0)
+            return PILOTAGE_RECU_REPETE;
+        memcpy(ap->dernier_message, message, n);
+        ap->dernier_message[n] = '\0';
         ap->ordre_connu = 1;
         ap->dernier_ordre = v;
         ap->force = 1;
