@@ -12,7 +12,7 @@ La carte reçoit le planning de l'EMS et les ordres de Home Assistant sur `nilm/
 
 Dans l'ordre :
 
-1. **Ordre de Home Assistant** (`ON` / `OFF` sur `nilm/maison/cmd/chauffe_eau`) : appliqué tout de suite, **jusqu'au prochain changement prévu** par le planning (ou le secours), puis le planning reprend la main. Un ordre identique au précédent est ignoré : c'est le message *retain* renvoyé par le broker à chaque connexion de la carte, il ne doit pas recouper la chauffe tous les jours.
+1. **Ordre de Home Assistant** (`ON` / `OFF` sur `nilm/maison/cmd/chauffe_eau`) : appliqué tout de suite, **jusqu'au prochain changement prévu** par le planning (ou le secours), puis le planning reprend la main. Un message identique au précédent est ignoré : c'est le message *retain* renvoyé par le broker à chaque connexion de la carte, il ne doit pas recouper la chauffe tous les jours. Home Assistant ajoute donc l'heure de l'appui (`OFF;104512`) : un nouvel appui passe toujours, même s'il redonne le même ordre. Sans elle, un OFF de nouveau après que le planning a rallumé le chauffe-eau était ignoré (11 décembre). `ON` / `OFF` seuls restent acceptés.
 2. **Planning du jour** (`nilm/maison/cmd/plan`) : chauffe-eau selon le bit de l'heure, batterie selon ses 2 bits (repos, charge, décharge). Le planning arrive la veille vers 13 h 30 : la carte garde celui du jour et celui du lendemain.
 3. **Secours** si aucun planning n'est arrivé pour ce jour : chauffe-eau en heures creuses (22 h à 6 h, comme l'EMS), batterie au repos.
 

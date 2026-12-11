@@ -3,12 +3,15 @@
  *
  * Reçoit les messages MQTT de nilm/maison/cmd/+ (docs/protocole_messages.md) :
  *   - nilm/maison/cmd/plan          : planning du lendemain, 32 caractères « JJMM;C;RRRRRR;BBBBBBBBBBBB;LL;VV »
- *   - nilm/maison/cmd/<appareil>    : ordre ponctuel « ON » / « OFF » (Home Assistant)
+ *   - nilm/maison/cmd/<appareil>    : ordre ponctuel « ON » / « OFF » (Home Assistant), éventuellement suivi de
+ *                                     « ;<heure de l'appui> » (« OFF;104512 ») pour distinguer deux appuis
  * et décide chaque minute de l'état des relais et du mode de la batterie.
  *
  * Règles (dans l'ordre) :
  *   1. un ordre ponctuel reçu s'applique jusqu'au prochain changement prévu par le planning (ou le secours) ;
- *      un ordre identique au précédent (message retain renvoyé à chaque connexion) est ignoré ;
+ *      un message identique au précédent (retain renvoyé à chaque connexion) est ignoré. Avec l'heure de
+ *      l'appui dans le message, un nouvel appui passe même s'il redonne le même ordre (par exemple OFF de
+ *      nouveau après que le planning a rallumé le chauffe-eau) ;
  *   2. sinon, le planning du jour s'il est arrivé (chauffe-eau : bit de l'heure, batterie : 2 bits de l'heure) ;
  *   3. sinon, le secours : chauffe-eau en heures creuses (22 h - 6 h), batterie au repos.
  *   Le radiateur (« chauffage ») n'a pas de planning : il suit le dernier ordre, autorisé par défaut.
@@ -25,6 +28,7 @@
 
 #define PILOTAGE_TOPIC_BASE   "nilm/maison/cmd/"
 #define PILOTAGE_LONGUEUR_PLAN 32
+#define PILOTAGE_LONGUEUR_ORDRE 24            /* « ON » / « OFF » et « ;<heure de l'appui> » éventuelle */
 #define PILOTAGE_HC_DEBUT     22              /* secours : heures creuses de 22 h à 6 h, comme l'EMS */
 #define PILOTAGE_HC_FIN       6
 
@@ -53,6 +57,7 @@ typedef struct {
 typedef struct {
     uint8_t  ordre_connu;         /* un ordre a déjà été reçu depuis le démarrage */
     uint8_t  dernier_ordre;       /* 0 OFF, 1 ON */
+    char     dernier_message[PILOTAGE_LONGUEUR_ORDRE + 1];   /* message complet du dernier ordre appliqué */
     uint8_t  force;               /* ordre en cours d'application */
     int32_t  force_jusqua;        /* minute où l'ordre cesse (prochain changement prévu) */
     uint8_t  etat;                /* état décidé : 0 coupé, 1 autorisé */
