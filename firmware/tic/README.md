@@ -41,6 +41,13 @@ python simulateur_tic.py rejouer --port /dev/tty.usbmodem1103 --fichier linky.bi
 
 Avec `--ukdale` et au moins une minute simulée par trame (`--accel 60`), le simulateur envoie la **moyenne de chaque minute** (comme les données d'entraînement du NILM) au lieu de la valeur ponctuelle. `--retour` affiche les lignes que la carte renvoie sur le même port (messages `NILM ...`), `--journal fichier` les enregistre pour [`../nilm_carte/attendu_nilm.py`](../nilm_carte/attendu_nilm.py).
 
+`--date AAAA-MM-JJ` (avec `--ukdale`) : le compteur affiche cette date au lieu de celle des données, l'heure et la consommation restant celles de UK-DALE. Sert à rejouer une journée UK-DALE avec le vrai planning de l'EMS, qui ne s'applique que le jour qu'il indique : prendre la date du planning gardé par le broker (celle du jour avant 13 h 30, celle du lendemain après). Le jour UK-DALE suivant est chargé aussi : un essai qui passe minuit (journée complète en temps réel, lancée la veille au soir) continue avec les données du lendemain.
+
+```bash
+python simulateur_tic.py envoyer --port /dev/tty.usbmodem102 --8n1 --retour --journal carte.txt \
+    --ukdale ~/UK-DALE/house_1 --jour 2014-01-15 --date 2026-12-11 --periode 1 --accel 60 --nb 1440
+```
+
 ## Branchement pour tester le décodeur de la carte
 
 | Montage | Branchement | Côté carte |

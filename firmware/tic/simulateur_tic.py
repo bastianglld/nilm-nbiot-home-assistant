@@ -15,6 +15,7 @@ Trois commandes :
 Exemples :
     python simulateur_tic.py envoyer --port /dev/tty.usbmodem1103 --mode standard --offre tempo
     python simulateur_tic.py envoyer --port COM5 --ukdale ~/UK-DALE/house_1 --jour 2013-12-31 --accel 60
+    python simulateur_tic.py envoyer --port COM5 --ukdale ~/UK-DALE/house_1 --jour 2014-01-15 --date 2026-12-11 --accel 60
     python simulateur_tic.py envoyer --sortie trames.bin --nb 20 --erreurs 10
     python simulateur_tic.py lire --fichier trames.bin
     python simulateur_tic.py lire --port /dev/tty.usbserial-A1 --mode historique --enregistrer linky.bin
@@ -168,9 +169,13 @@ class Compteur:
 
 # =============================================================================== sources de puissance
 class SourceUKDALE:
-    """Rejoue le canal « aggregate » (puissance apparente, VA) d'une maison UK-DALE pour un jour donné."""
+    """Rejoue le canal « aggregate » (puissance apparente, VA) d'une maison UK-DALE à partir d'un jour donné.
 
-    def __init__(self, dossier: Path, jour: dt.date):
+    Les secondes se comptent depuis minuit du jour choisi. Le jour suivant est chargé aussi : un essai qui passe
+    minuit (journée complète en temps réel) continue avec les données du lendemain. Au-delà des jours chargés,
+    la lecture reprend au début."""
+
+    def __init__(self, dossier: Path, jour: dt.date, jours: int = 2):
         canal = None
         for ligne in (dossier / "labels.dat").read_text().splitlines():
             num, nom = ligne.split()[:2]
@@ -179,7 +184,7 @@ class SourceUKDALE:
         if canal is None:
             raise SystemExit(f"pas de canal « aggregate » dans {dossier / 'labels.dat'}")
         debut = dt.datetime.combine(jour, dt.time(), dt.timezone.utc).timestamp()
-        fin = debut + 86400
+        fin = debut + 86400 * jours
         self.t, self.p = [], []
         with open(dossier / f"channel_{canal}.dat") as f:
             for ligne in f:
@@ -191,27 +196,30 @@ class SourceUKDALE:
                     break
                 self.t.append(ts - debut)
                 self.p.append(float(val))
-        if not self.t:
+        if not self.t or self.t[0] >= 86400:
             raise SystemExit(f"aucune mesure le {jour} dans {dossier}")
-        print(f"UK-DALE : {len(self.t)} mesures le {jour}, de {min(self.p):.0f} à {max(self.p):.0f} VA", file=sys.stderr)
+        self.duree = 86400 * (int(self.t[-1] // 86400) + 1)      # jours réellement présents (1 ou 2)
+        print(f"UK-DALE : {len(self.t)} mesures sur {self.duree // 86400} jour(s) à partir du {jour}, "
+              f"de {min(self.p):.0f} à {max(self.p):.0f} VA", file=sys.stderr)
 
-    def __call__(self, seconde_du_jour: float) -> float:
-        k = bisect.bisect_right(self.t, seconde_du_jour % 86400) - 1
+    def __call__(self, seconde: float) -> float:
+        k = bisect.bisect_right(self.t, seconde % self.duree) - 1
         return self.p[max(k, 0)]
 
-    def moyenne_minute(self, seconde_du_jour: float) -> float:
+    def moyenne_minute(self, seconde: float) -> float:
         """Moyenne de la minute qui commence à cette seconde : avec --accel 60 (une trame par minute simulée),
         la carte reçoit ainsi la même puissance par minute que les données d'entraînement du NILM."""
         if not hasattr(self, "_minutes"):
-            somme, n = [0.0] * 1440, [0] * 1440
+            minutes = int(self.duree // 60)
+            somme, n = [0.0] * minutes, [0] * minutes
             for t, p in zip(self.t, self.p):
                 somme[int(t // 60)] += p
                 n[int(t // 60)] += 1
             dernier, self._minutes = self.p[0], []
-            for i in range(1440):
+            for i in range(minutes):
                 dernier = somme[i] / n[i] if n[i] else dernier
                 self._minutes.append(dernier)
-        return self._minutes[int((seconde_du_jour % 86400) // 60)]
+        return self._minutes[int((seconde % self.duree) // 60)]
 
 
 def source_aleatoire(base_va: float = 350.0):
@@ -325,10 +333,17 @@ def cmd_envoyer(a):
         source = SourceUKDALE(Path(a.ukdale).expanduser(), jour)
         if a.periode * a.accel >= 60:                  # au moins une minute simulée par trame : moyenne de la minute
             source = source.moyenne_minute
-        t0 = dt.datetime.combine(jour, dt.time.fromisoformat(a.heure))
+        heure = dt.time.fromisoformat(a.heure)
+        # --date : le compteur affiche cette date (celle du vrai planning de l'EMS), l'heure et la consommation
+        # restent celles de UK-DALE ; les secondes de la source se comptent depuis minuit du jour UK-DALE
+        t0 = dt.datetime.combine(dt.date.fromisoformat(a.date) if a.date else jour, heure)
+        sec0 = heure.hour * 3600 + heure.minute * 60 + heure.second
     else:
+        if a.date:
+            raise SystemExit("--date ne sert qu'avec --ukdale (sinon : --debut)")
         source = (lambda s: a.puissance) if a.puissance is not None else source_aleatoire()
         t0 = dt.datetime.now().replace(microsecond=0) if a.debut is None else dt.datetime.fromisoformat(a.debut)
+        sec0 = None
     demain = a.demain or (a.couleur if a.offre == "tempo" else None)
     cpt = Compteur(mode=a.mode, offre=a.offre, couleur=a.couleur if a.offre == "tempo" else None,
                    demain=demain if a.offre == "tempo" else None, pref_kva=a.pref)
@@ -369,7 +384,10 @@ def cmd_envoyer(a):
     try:
         while a.nb is None or n < a.nb:
             t = t0 + dt.timedelta(seconds=n * pas)
-            sec = (t - t.replace(hour=0, minute=0, second=0)).total_seconds()
+            if sec0 is None:
+                sec = (t - t.replace(hour=0, minute=0, second=0)).total_seconds()
+            else:                                      # UK-DALE : continue après minuit avec le jour suivant
+                sec = sec0 + n * pas
             s_va = max(0.0, source(sec))
             u_v = 230 + 3 * math.sin(sec / 900)
             trame = cpt.trame(t, s_va, u_v)
@@ -480,6 +498,9 @@ def main(argv=None):
     e.add_argument("--jour", default="2013-12-31", help="jour UK-DALE à rejouer (AAAA-MM-JJ)")
     e.add_argument("--heure", default="00:00:00", help="heure de départ dans le jour UK-DALE")
     e.add_argument("--debut", default=None, help="date et heure simulées de départ (sans UK-DALE)")
+    e.add_argument("--date", default=None,
+                   help="avec --ukdale : date affichée par le compteur (AAAA-MM-JJ) à la place de celle des données, "
+                        "par exemple celle du planning de l'EMS ; l'heure et la consommation restent celles de UK-DALE")
     e.add_argument("--periode", type=float, default=1.0, help="secondes réelles entre deux trames")
     e.add_argument("--accel", type=float, default=1.0, help="accélération du temps simulé (60 = 1 min par trame)")
     e.add_argument("--retour", action="store_true", help="afficher les lignes renvoyées par la carte (messages NILM)")

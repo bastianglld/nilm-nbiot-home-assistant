@@ -83,3 +83,45 @@ class Index(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RejeuUKDALE(unittest.TestCase):
+    """Journée UK-DALE rejouée à une autre date (--date) et passage de minuit (journée complète en temps réel)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        cls.maison = Path(tempfile.mkdtemp())
+        (cls.maison / "labels.dat").write_text("1 aggregate\n2 fridge\n")
+        debut = dt.datetime(2014, 1, 14, tzinfo=dt.timezone.utc).timestamp()
+        lignes = []
+        for jour, va in ((0, 300), (1, 1200)):                    # 14 janvier à 300 VA, 15 janvier à 1 200 VA
+            for minute in range(0, 1440, 10):
+                lignes.append(f"{debut + jour * 86400 + minute * 60:.0f} {va}")
+        (cls.maison / "channel_1.dat").write_text("\n".join(lignes) + "\n")
+
+    def envoyer(self, *options):
+        import subprocess
+        import tempfile
+        sortie = Path(tempfile.mkdtemp()) / "trames.bin"
+        subprocess.run([sys.executable, str(Path(tic.__file__)), "envoyer", "--sortie", str(sortie),
+                        "--ukdale", str(self.maison), *options], check=True, capture_output=True)
+        res = [tic.decoder_trame(tr, "standard") for tr in tic.decouper_trames(sortie.read_bytes())]
+        return [(r["valeurs"]["DATE"][0], int(r["valeurs"]["SINSTS"])) for r in res]
+
+    def test_date_du_planning_heure_et_conso_de_ukdale(self):
+        trames = self.envoyer("--jour", "2014-01-14", "--heure", "23:58:00", "--date", "2026-12-11",
+                              "--accel", "60", "--nb", "4")
+        self.assertEqual([d for d, _ in trames],
+                         ["H261211235800", "H261211235900", "H261212000000", "H261212000100"])
+        # après minuit : les données du 15 janvier, pas le début du 14
+        self.assertEqual([p for _, p in trames], [300, 300, 1200, 1200])
+
+    def test_sans_date_celle_des_donnees(self):
+        trames = self.envoyer("--jour", "2014-01-15", "--accel", "60", "--nb", "2")
+        self.assertEqual([d for d, _ in trames], ["H140115000000", "H140115000100"])
+        self.assertEqual([p for _, p in trames], [1200, 1200])
+
+    def test_dernier_jour_charge_reprend_au_debut(self):
+        trames = self.envoyer("--jour", "2014-01-15", "--heure", "23:59:00", "--accel", "60", "--nb", "2")
+        self.assertEqual([p for _, p in trames], [1200, 1200])    # pas de 16 janvier : retour au 15
