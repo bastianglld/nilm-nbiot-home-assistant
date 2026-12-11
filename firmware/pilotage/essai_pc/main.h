@@ -1,7 +1,25 @@
 /* En-tête minimal remplaçant main.h (HAL et BSP) pour essai_appli_pc.c */
 #include <stdint.h>
 typedef enum { HAL_OK, HAL_ERROR, HAL_BUSY, HAL_TIMEOUT } HAL_StatusTypeDef;
-typedef struct { uint32_t ErrorCode; uint32_t RxState; } UART_HandleTypeDef;
+/* registres de l'USART : appli_nilm.c reçoit COM1 par interruption (sur PC, essai_appli_pc.c appelle
+   appli_octet_com1() à la place de l'interruption) */
+typedef struct { volatile uint32_t CR1, ISR, ICR, RDR; } USART_TypeDef;
+typedef struct { USART_TypeDef *Instance; uint32_t ErrorCode; uint32_t RxState; } UART_HandleTypeDef;
+#define USART_ISR_PE             (1u << 0)
+#define USART_ISR_FE             (1u << 1)
+#define USART_ISR_NE             (1u << 2)
+#define USART_ISR_ORE            (1u << 3)
+#define USART_ISR_RXNE_RXFNE     (1u << 5)
+#define USART_ICR_PECF           (1u << 0)
+#define USART_ICR_FECF           (1u << 1)
+#define USART_ICR_NECF           (1u << 2)
+#define USART_ICR_ORECF          (1u << 3)
+#define USART_CR1_RXNEIE_RXFNEIE (1u << 5)
+#define SET_BIT(r, b) ((r) |= (b))
+typedef enum { USART1_IRQn = 1, USART3_IRQn = 2 } IRQn_Type;
+void HAL_NVIC_SetPriority(IRQn_Type, uint32_t, uint32_t);
+void HAL_NVIC_EnableIRQ(IRQn_Type);
+void HAL_Delay(uint32_t);
 extern UART_HandleTypeDef hcom_uart[];
 #define COM1 0
 #define LED_RED 0

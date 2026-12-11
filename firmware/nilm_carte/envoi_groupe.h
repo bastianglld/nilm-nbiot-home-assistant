@@ -51,6 +51,8 @@ typedef struct {
     uint8_t  nb_mesures, nb_urgents;        /* dont mesures et messages urgents */
     uint8_t  mesures_par_connexion;         /* connexion quand autant de mesures attendent (envoi_cadence) */
     uint8_t  en_connexion;                  /* 1 pendant une connexion */
+    uint8_t  retenues;                      /* envoi_retenir() en cours : un ajout n'ouvre pas de connexion */
+    uint8_t  connexion_demandee;            /* un ajout retenu aurait ouvert une connexion */
     envoi_message_t etat;                   /* dernier état (envoi_etat), publié à la fin de chaque connexion */
     uint8_t  etat_a_publier;                /* 1 tant que ce dernier état n'est pas publié */
     /* compteurs (lisibles dans Live Expressions) */
@@ -80,5 +82,14 @@ int envoi_urgent(envoi_groupe_t *e, const char *topic, const char *message);
 
 /* Connexion tout de suite, quel que soit le contenu de la file. Renvoie le nombre de messages publiés. */
 int envoi_vider(envoi_groupe_t *e);
+
+/* Retenue : entre envoi_retenir() et envoi_relacher(), un ajout qui ouvrirait une connexion la demande
+   seulement ; envoi_relacher() l'ouvre quand la dernière retenue est levée (une seule connexion pour tout).
+   Sert à faire partir ensemble les confirmations d'une même minute, et à ne pas se connecter tant que la carte
+   rattrape un retard de trames TIC. Les retenues peuvent s'imbriquer. Pendant une connexion, un message
+   retenu part dans la connexion en cours, comme sans retenue. envoi_relacher() renvoie le nombre de messages
+   publiés. */
+void envoi_retenir(envoi_groupe_t *e);
+int  envoi_relacher(envoi_groupe_t *e);
 
 #endif

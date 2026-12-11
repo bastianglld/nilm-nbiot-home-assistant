@@ -87,3 +87,23 @@ Le calcul prend 6 ms au lieu de 2,2 ms parce que le NPU est cadencé à 300 MHz 
 **Étalonnage : `CORRECTION_V = CORRECTION_I = 1,00`.** Le gain théorique de l'étage d'entrée Arduino de la carte (0,54) est juste, les écarts sont dans la précision de l'oscilloscope. Reste à vérifier avec la pince SCT-013 et l'adaptateur 230 V → 9 V (`CAPTEURS_REELS 1`) dès leur réception.
 
 Pièges : sur un générateur deux voies, « phase 0° » ne suffit pas, il faut **aligner les phases** (menu Phase > Align Phase) ; sonde de l'oscilloscope en ×10 avec la voie réglée en 1:1 → valeur affichée 10 fois trop petite (régler « Sonde » sur 10:1).
+
+## Programme complet avec le module ST87M01 — 10 décembre 2026
+
+Carte `tic_test` (`LIAISON_ST87M01 1`, `MESURES_PAR_CONNEXION 4`, NILM sur le NPU), kit EVKITST87M01-2 relié par trois fils (D0 direct, D1 par un diviseur 1 kΩ / 2,2 kΩ, GND ; J201 sur VBAT, SW300 sur `UART_ARD`), broker du serveur en TLS (port 8884). Simulateur : `--8n1 --retour --puissance 800 --debut "2026-12-09 23:00:00" --accel 60 --nb 700` (une trame par seconde, une minute simulée par trame).
+
+| Essai | Résultat |
+|---|---|
+| `ESSAI_ST87M01 1` (commandes AT) | `AT` puis `ATI` : `ST87M01-1301`, logiciel 2.11.0 ; `#SLEEPMODE: 0,10,0`. Le tout premier `AT` répond `ERROR` (parasites du démarrage), sans conséquence |
+| `ESSAI_ST87M01 2` (cycle TLS) | connexion, abonnement, planning et ordre du chauffe-eau reçus (messages retenus), `online` publié : **17 s** |
+| Chaîne complète, matin | connexions réussies, mesures NILM et batterie publiées, mais des trames TIC perdues pendant chaque connexion (lecture en scrutation) et une reprise réseau qui a bloqué la carte une dizaine de minutes |
+| Chaîne complète, midi (après réception par interruption et durée bornée) | réseau instable entre 12 h 35 et 12 h 46 : publication refusée (`2215`), broker injoignable alors que le ping passait (`2152`, même après `AT#RESET=1`), puis inscription refusée (`+CEREG: 3`). Chaque connexion s'arrête seule (180 s au plus) et aucune mesure en file n'est perdue, mais le tampon de la TIC a débordé quand trois connexions longues se sont suivies : 4 fenêtres NILM manquantes |
+| **Chaîne complète, 13 h (version de cette branche)** | **7 connexions sur 7 en 11,6 à 13 s, 34 messages ; 29 fenêtres NILM de 01:15 à 08:15 sans aucun trou ; une seule connexion au démarrage. Sur le tableau de bord : niveau de la batterie et état du chauffe-eau à jour** |
+
+Le réseau ayant été parfait à 13 h, les reprises (remise à zéro après `2215`, abandon sans remise à zéro sur `2152`, rattrapage de la TIC) ne sont vérifiées que par les tests sur PC (`tests.test_st87m01_c`, `tests.test_pilotage_c`) ; à refaire sur la carte en arrêtant le broker quelques minutes.
+
+Problèmes rencontrés :
+
+- **`+CME ERROR: 1000` à toutes les commandes** avec J201 sur `IO ARD` et IOREF relié à la Nucleo (VIO à 3,3 V, puis à 1 V avec un cavalier mal enfoncé). Corrigé en laissant J201 sur VBAT (VIO 2,5 V, réglage d'usine) et en abaissant la sortie TX de la Nucleo par un diviseur ;
+- **réponses du module perdues** (OK de `AT#SOCKETCREATE` manquant, lignes coupées comme `ROR: 2153`) : le journal était écrit à 9 600 bauds pendant les échanges, puis le module était lu en scrutation. Corrigé par le journal gardé en mémoire et la réception par interruption ;
+- **« Failed to start GDB server »** : micrologiciel du ST-LINK mis à jour (CubeIDE, Help > ST-LINK Upgrade), puis redémarrage du Mac. **Liaison USB perdue pendant un essai** (`libusb … timed out`) : Mac en veille ; lancer le simulateur avec `caffeinate -dis`.

@@ -39,7 +39,7 @@ class Config(ctypes.Structure):
                 ("keepalive_s", ctypes.c_uint16), ("attente_commandes_ms", ctypes.c_uint32),
                 ("attente_attache_ms", ctypes.c_uint32), ("attente_reseau_ms", ctypes.c_uint32),
                 ("attente_reset_ms", ctypes.c_uint32), ("relances_reseau", ctypes.c_uint8),
-                ("reprises", ctypes.c_uint8)]
+                ("reprises", ctypes.c_uint8), ("attente_ping_s", ctypes.c_uint8)]
 
 
 class Compteurs(ctypes.Structure):
@@ -225,14 +225,39 @@ class TestReprise(unittest.TestCase):
     def test_pile_bloquee_remise_a_zero(self):
         b = Banc(bloque_apres=1)
         b.cycle()                    # 1re connexion : mesure publiée, puis la pile se bloque à la confirmation
-        b.cycle()                    # 2e : connexion refusée (2220) -> ping OK -> AT#RESET=1 -> reprise
-        self.assertIn("AT#RESET=1", b.module.recues)
+        n = len(b.module.recues)
+        b.cycle()                    # 2e : AT#RESET=1 tout de suite (10 déc), sans connexion vouée au 2220
+        suite = b.module.recues[n:]
+        self.assertEqual(suite[0], "AT#RESET=1")
         self.assertNotIn("AT#RESET=0", b.module.recues)
-        self.assertGreaterEqual(b.cpt().remises_a_zero, 1)
+        self.assertEqual(b.cpt().remises_a_zero, 1)
+        self.assertEqual(sum(c.startswith("AT#MQTTCONNECT=") for c in suite), 1)
         etats = [p for p in b.module.publies if p[0] == "nilm/maison/etat"]
         self.assertEqual(len(etats), 2)
         # la confirmation ratée de la 1re connexion n'est pas perdue : envoi_groupe la garde en file
         self.assertIn(("nilm/maison/cmd/chauffe_eau/etat", "OFF"), b.module.publies)
+
+    def test_broker_injoignable_abandon_sans_remise_a_zero(self):
+        b = Banc(broker_injoignable=1)   # 10 déc : 2152 mais le ping passe ; AT#RESET=1 n'y changeait rien
+        b.cycle()
+        c = b.cpt()
+        self.assertEqual((c.connexions, c.echecs, c.remises_a_zero), (0, 1, 0))
+        self.assertNotIn("AT#RESET=1", b.module.recues)
+        self.assertNotIn("AT+CFUN=0", b.module.recues)
+        self.assertEqual(b.module.publies, [])
+        b.mesure()                       # le broker revient : la mesure gardée part avec la nouvelle
+        self.assertEqual(len([p for p in b.module.publies if p[0] == "nilm/maison/etat"]), 2)
+        self.assertNotIn("AT#RESET=1", b.module.recues)
+
+    def test_broker_injoignable_deux_fois_remise_a_zero(self):
+        b = Banc(broker_injoignable=3)
+        b.cycle()                        # 1re ouverture : abandon sans remise à zéro
+        b.mesure()                       # 2e : encore 2152 -> AT#RESET=1 -> encore 2152 -> abandon
+        self.assertEqual(b.module.recues.count("AT#RESET=1"), 1)
+        self.assertEqual(b.cpt().connexions, 0)
+        b.mesure()                       # 3e : le broker répond
+        self.assertEqual(b.module.recues.count("AT#RESET=1"), 1)
+        self.assertEqual(len([p for p in b.module.publies if p[0] == "nilm/maison/etat"]), 3)
 
     def test_reseau_jamais_retabli(self):
         b = Banc(coupure_a=1, coupures=99)

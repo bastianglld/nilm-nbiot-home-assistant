@@ -40,10 +40,11 @@ Ouvrir une connexion NB-IoT (TLS et MQTT) coûte bien plus de données que les m
 - `envoi_etat()` : le niveau de la batterie (`nilm/maison/batterie`, `hhmm;NN;M`, voir [`protocole_messages.md`](../../docs/protocole_messages.md)) est gardé à part, remplacé chaque minute par le plus récent, et publié en dernier dans chaque connexion. Il n'ouvre jamais de connexion à lui seul. S'il n'a pas pu partir, il est gardé pour la connexion suivante ;
 - `envoi_urgent()` : une confirmation de relais (`nilm/maison/cmd/<appareil>/etat`, plus tard une alerte) part tout de suite ; la connexion emporte aussi les mesures en attente. Un message reçu et confirmé pendant une connexion part dans la même connexion ;
 - si le réseau manque (ouverture ou publication ratée), les messages non publiés restent en file, et la carte réessaie au message suivant (au plus tard 15 minutes après) ;
+- `envoi_retenir()` et `envoi_relacher()` : pendant une retenue, un ajout qui ouvrirait une connexion la demande seulement ; elle part au relâchement, une seule pour tout. La carte s'en sert pour faire partir ensemble les confirmations d'une même minute (essai du 10 décembre : deux relais changés au démarrage ouvraient deux connexions de suite) et pour ne pas se connecter tant qu'elle rattrape un retard de trames TIC. Les retenues peuvent s'imbriquer ;
 - la file garde 16 messages (4 h de mesures) : au-delà, le plus ancien est jeté et compté (`envoi.perdus`) ;
 - un topic de plus de 48 caractères ou un message de plus de 50 (limite du ST87M01) est refusé (`envoi.refuses`).
 
-L'envoi passe par trois fonctions de `appli_nilm.c`, `liaison_ouvrir()`, `liaison_publier(topic, message)` et `liaison_fermer(n)`, qui renvoient 0 si tout va bien. Aujourd'hui elles écrivent vers le PC :
+L'envoi passe par trois fonctions (ouvrir, publier, fermer) qui renvoient 0 si tout va bien. Avec `LIAISON_ST87M01 1` (réglage par défaut), ce sont celles du module ST87M01 (section suivante). Avec `LIAISON_ST87M01 0`, pour les essais sans module, `liaison_ouvrir()`, `liaison_publier(topic, message)` et `liaison_fermer(n)` écrivent vers le PC :
 
 ```
 NILM 1500;0;0;0;0;200
@@ -56,9 +57,9 @@ MQTT nilm/maison/batterie 1721;10;0
 CONNEXION fermee (5 messages)
 ```
 
-Le pilote du ST87M01 (partie B) n'aura qu'à les remplacer : connexion au broker, `AT#MQTTPUB`, déconnexion. Dans le projet CubeIDE `tic_test`, copier `envoi_groupe.c` et `envoi_groupe.h` à côté de `appli_nilm.c`.
+Dans le projet CubeIDE `tic_test`, copier `envoi_groupe.c` et `envoi_groupe.h` à côté de `appli_nilm.c`.
 
-Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, message urgent, réseau absent puis revenu, publication ratée au milieu, file pleine, messages trop longs, confirmation pendant une connexion, cadence d'un quart d'heure, niveau de la batterie en fin de connexion). Le programme complet compilé sur PC est vérifié par `tests.test_pilotage_c` (dont le niveau de la batterie heure par heure et la cadence de démo).
+Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, message urgent, réseau absent puis revenu, publication ratée au milieu, file pleine, messages trop longs, confirmation pendant une connexion, cadence d'un quart d'heure, niveau de la batterie en fin de connexion, retenue). Le programme complet compilé sur PC (`LIAISON_ST87M01 0`) est vérifié par `tests.test_pilotage_c` (dont le niveau de la batterie heure par heure, la cadence de démo, une seule connexion pour les confirmations d'une même minute et le rattrapage d'un retard de trames TIC avant de se connecter).
 
 ## Pilote du module ST87M01 (partie B)
 
@@ -69,55 +70,17 @@ Test : `python -m unittest tests.test_envoi_groupe_c` (4 mesures, 3 mesures, mes
 | `st87_ouvrir()` | si besoin : `AT`, `AT#SLEEPMODE=0`, `AT+CGDCONT?` (APN réécrit s'il s'est effacé), `AT+CEREG?`, `AT+CGPADDR=5` ou `AT+CFUN=0/1` ; puis `AT#MQTTCFG`, `AT#SOCKETCREATE=5,0,TCP,,60,60,0,2,1`, `AT#MQTTCONNECT` (port 8884), `AT#MQTTSUB` sur les topics exacts, lecture des `#MQTTRECV` pendant 5 s | Entre deux connexions, le module reste attaché en PSM : pas de `AT+CFUN` |
 | `st87_publier()` | `AT#MQTTPUB=<topic>,"<message>",3,1,0` | Transmet d'abord les commandes reçues à `appli_message_recu()` : la confirmation du relais part dans la même connexion |
 | `st87_fermer()` | `AT#MQTTDISC` | Ferme aussi la socket |
-| En cas d'échec d'ouverture | ping ; sans réponse, `AT+CFUN=0/1` et 30 s (2 fois au plus) ; sinon `AT#RESET=1` ; puis nouvel essai (2 reprises au plus) | Si rien ne marche, `st87_ouvrir()` renvoie -1 : l'envoi groupé garde les messages et réessaie à la mesure suivante |
+| En cas d'échec d'ouverture | ping (`cfg.attente_ping_s`, 120 s par défaut) ; sans réponse, `AT+CFUN=0/1` et 30 s (2 fois au plus) ; si le ping passe : `AT#RESET=1` pour une pile bloquée (2215, 2218, 2220, 2226), sinon abandon sans remise à zéro la première fois (broker injoignable alors qu'Internet répond : 2152 du 10 décembre, que `AT#RESET=1` ne corrigeait pas) ; puis nouvel essai (2 reprises au plus) | Si rien ne marche, `st87_ouvrir()` renvoie -1 : l'envoi groupé garde les messages et réessaie à la mesure suivante |
+| Après une publication ratée | `AT#RESET=1` dès l'ouverture suivante | 2215 : la pile MQTT est bloquée (25 novembre). Sans cela, l'ouverture suivante perdait environ 1 min 30 (2220, ping, `AT+CFUN`), essai du 10 décembre |
 
-Le pilote ne dépend pas du matériel : la liaison série et l'horloge passent par `st87_es_t`. Branchement dans `appli_nilm.c` (à valider avec Bastian sur la carte) :
+Le pilote ne dépend pas du matériel : la liaison série et l'horloge passent par `st87_es_t`. Branchement dans `appli_nilm.c` (`LIAISON_ST87M01 1`), validé sur la carte le 10 décembre ([`validation_carte.md`](validation_carte.md)) :
 
-```c
-#include "st87m01.h"
-#include "identifiants_broker.h"   /* ST87_BROKER, ST87_UTILISATEUR, ST87_MDP : fichier local, jamais dans le dépôt */
-
-extern UART_HandleTypeDef huart3;   /* USART3 : PD9 = D0 (RX), PD8 = D1 (TX), manuel UM3417 table 19 */
-#define huart_module huart3
-static st87_t module;
-
-static int module_ecrire(const char *t)
-{
-  return HAL_UART_Transmit(&huart_module, (uint8_t *)t, (uint16_t)strlen(t), 1000) == HAL_OK ? 0 : -1;
-}
-static int module_lire_ligne(char *l, size_t taille, uint32_t delai_ms)   /* une ligne, sans \r\n */
-{
-  size_t n = 0;
-  uint32_t t0 = HAL_GetTick();
-  while (HAL_GetTick() - t0 < delai_ms) {
-    uint8_t c;
-    if (HAL_UART_Receive(&huart_module, &c, 1, 10) != HAL_OK) continue;
-    if (c == '\n') { l[n] = 0; return 1; }
-    if (c != '\r' && n < taille - 1) l[n++] = (char)c;
-  }
-  return 0;
-}
-static uint32_t module_maintenant(void) { return HAL_GetTick(); }
-static void module_attendre(uint32_t ms) { HAL_Delay(ms); }
-static void module_journal(const char *t)   /* commandes AT et réponses vers le PC (premiers essais) */
-{
-  char l[ST87_LIGNE_MAX + 16];
-  snprintf(l, sizeof l, "MODULE %s\r\n", t);
-  envoyer_message(l);
-}
-
-/* dans appli_init(), à la place de envoi_init(&envoi, &LIAISON) : */
-  st87_config_t cfg;
-  st87_config_defaut(&cfg);               /* 8884, TLS profil 2, topics plan / chauffe_eau / chauffage */
-  cfg.broker = ST87_BROKER;
-  cfg.utilisateur = ST87_UTILISATEUR;
-  cfg.mdp = ST87_MDP;
-  const st87_es_t es = { module_ecrire, module_lire_ligne, module_maintenant, module_attendre,
-                         appli_message_recu, module_journal };   /* NULL une fois au point */
-  st87_init(&module, &es, &cfg);
-  const envoi_liaison_t liaison = { st87_ouvrir, st87_publier, st87_fermer };
-  envoi_init(&envoi, &liaison);
-```
+- **identifiants** : copier [`identifiants_broker.exemple.h`](identifiants_broker.exemple.h) en `identifiants_broker.h` à côté de `appli_nilm.c` et le remplir (`ST87_BROKER`, `ST87_UTILISATEUR`, `ST87_MDP`). Ce fichier est ignoré par Git ; le mot de passe n'est jamais recopié dans le journal ;
+- **USART3** (CubeMX : PD8 TX, PD9 RX, 115 200 bauds 8N1, FIFO désactivée, contexte FSBL ; `MX_USART3_UART_Init()` avant `appli_init()`) : écriture en scrutation, **réception par interruption** dans un tampon de 2 ko. En scrutation, des caractères se perdaient quand le module parlait pendant une commande ;
+- **COM1 (TIC) aussi par interruption**, dans un tampon de 64 ko (environ 3 min de trames) : la carte ne perd plus de trames pendant une connexion, puis rattrape son retard avant d'en ouvrir une autre. `USART1_IRQHandler` et `USART3_IRQHandler` sont dans `appli_nilm.c` : dans CubeMX, ne pas cocher l'interruption de ces deux USART (onglet NVIC), sinon CubeMX en génère une seconde dans `stm32n6xx_it.c` ;
+- **durée d'une connexion bornée** (`MODULE_BUDGET_MS`, 150 s, plus 30 s pour la déconnexion) : au-delà, les commandes échouent tout de suite et l'envoi groupé garde les messages. Sans cette limite, une reprise a bloqué la carte une dizaine de minutes. Réglages du pilote sur la carte : une reprise, une relance de la radio, attache attendue 60 s, ping de 20 s ;
+- **journal** (`JOURNAL_ST87M01 1`) : les échanges AT sont gardés en mémoire pendant la connexion, puis écrits sur COM1 (lignes `ST87 >> …` et `ST87 << …`) : les écrire tout de suite à 9 600 bauds faisait perdre des réponses du module. Chaque connexion commence par `ST87 connexion...` et finit par `ST87 connexion ok (N messages) en … ms`, `publication en echec (N publies, M en attente)`, `ratee` ou `abandonnee (duree max)` ; `TIC … octets perdus` si le tampon de la TIC a débordé ;
+- **essais au démarrage** (`ESSAI_ST87M01`) : 1 = réponses à `AT`, `ATI`, `AT#SLEEPMODE?` ; 2 = en plus un cycle TLS complet qui publie `online` sur `nilm/maison/dispo`.
 
 Broches du shield (manuel EVKITST87M01-2, figure 5) et de la NUCLEO-N657X0-Q (manuel UM3417, tables 18 et 19) :
 
@@ -138,14 +101,14 @@ Broches du shield (manuel EVKITST87M01-2, figure 5) et de la NUCLEO-N657X0-Q (ma
 L'USART3 n'est pas celui du port série du ST-LINK (USART1, PE5/PE6, `COM1`), qui reste libre pour la TIC et les essais sur PC. UART du module : 115 200 bauds, 8N1, sans contrôle de flux.
 
 **Conflits si le shield est enfiché sur la Nucleo (ou sur le shield Grove)** : D8 commanderait à la fois le relais du chauffe-eau et la broche de réveil du module, D2 à D4 relieraient trois LED de la jauge à des broches du module, et A0 (mesure du courant) serait relié à une broche du module. Les signaux à déplacer pour enficher : LED 1 à 3, relais du chauffe-eau, mesure du courant (broches libres côté shield : A2 à A5, ou connecteurs ST morpho). Deux solutions, à choisir avec Bastian :
-- **pour les premiers essais (conseillé)** : ne pas enficher le shield. Le kit reste alimenté par son câble USB, interrupteur UART sur « carte associée », et trois fils seulement : Nucleo D0 (PD9) → K209 broche 1, Nucleo D1 (PD8) → K209 broche 2, GND → GND ;
+- **montage validé le 10 décembre** : shield non enfiché, kit alimenté par son câble USB, cavaliers du kit d'usine (J201 sur VBAT : niveaux logiques du module en 2,5 V), interrupteur SW300 sur `UART_ARD`, et trois fils : Nucleo D0 (PD9, CN15 broche 37) → K209 broche 1 en direct ; Nucleo D1 (PD8, CN15 broche 35) → K209 broche 2 **par un diviseur** (1 kΩ en série, 2,2 kΩ vers GND : 3,3 V ramenés à 2,3 V) ; GND (CN3) → K208 broche 6. Avec J201 sur `IO ARD` et IOREF relié à la Nucleo, le module répondait `+CME ERROR: 1000` à toutes les commandes ;
 - **pour le boîtier final** : déplacer le relais du chauffe-eau et les LED 1 à 3 sur des broches libres (connecteurs ST morpho), puis enficher le shield (cavaliers J201 2-3, J207 1-2, J209 2-3 pour l'alimentation par la Nucleo, manuel du kit tableau 2) ; ne pas configurer D9 en sortie basse (le module resterait en reset).
 
 Autres points avant le premier essai :
 - l'autorité de l'équipe est déjà chargée dans le profil 2 du module (27 novembre) ;
 - `AT#SLEEPMODE=0` coupe la veille de la liaison série : à revoir pour la consommation, quand la carte saura réveiller le module par sa broche WAKE_UP.
 
-Test : `python -m unittest tests.test_st87m01_c` : le pilote compilé dialogue avec le faux module du kit ([`faux_st87m01.py`](../tests_st87m01/faux_st87m01.py)), branché sous l'envoi groupé comme sur la carte (cycle TLS, une connexion par heure, APN effacé, accès Internet perdu puis rétabli, pile bloquée puis remise à zéro, commandes confirmées dans la même connexion, mot de passe absent du journal).
+Test : `python -m unittest tests.test_st87m01_c` : le pilote compilé dialogue avec le faux module du kit ([`faux_st87m01.py`](../tests_st87m01/faux_st87m01.py)), branché sous l'envoi groupé comme sur la carte (cycle TLS, une connexion par heure, APN effacé, accès Internet perdu puis rétabli, pile bloquée puis remise à zéro dès l'ouverture suivante, broker injoignable alors qu'Internet répond, commandes confirmées dans la même connexion, mot de passe absent du journal).
 
 ## Générer le modèle pour le Cortex-M55
 
@@ -182,6 +145,10 @@ Avec `--accel 60`, le simulateur envoie la moyenne de chaque minute UK-DALE (une
 | `CAPTEURS_REELS` | 0 (défaut) / 1 | Volts sur le connecteur (GBF) / coefficients de la pince SCT-013 (22 Ω) et de l'adaptateur 230 V → 9 V (pont 100 kΩ / 8,2 kΩ) |
 | `MESURES_PAR_CONNEXION` | 4 (défaut) / 1 | Une connexion NB-IoT par heure, au quotidien (22 % du forfait) / une toutes les 15 minutes, pour la démo et la journée de mesure |
 | `DEPART_HORODATE` | `"H261105000000"` | Heure de départ en mode V/I tant que l'heure n'est pas connue |
+| `LIAISON_ST87M01` | 1 (défaut) / 0 | Messages MQTT par le module ST87M01 (USART3) / lignes `MQTT …` vers le PC, essais sans module |
+| `ESSAI_ST87M01` | 0 (défaut) / 1 / 2 | Essais du module au démarrage : aucun / commandes AT / AT puis un cycle TLS complet |
+| `MODULE_BUDGET_MS` | 150000 | Durée maximale d'une connexion au broker, reprises comprises |
+| `JOURNAL_ST87M01` | 1 (défaut) / 0 | Échanges AT recopiés sur COM1 après chaque connexion / silence |
 
 ### NILM sur le NPU dans le programme complet (`NILM_SUR_NPU 1`)
 

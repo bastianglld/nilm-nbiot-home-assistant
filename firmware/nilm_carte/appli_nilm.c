@@ -10,6 +10,10 @@
 #include "pilotage.h"
 #include "envoi_groupe.h"
 #include "batterie_virtuelle.h"
+#if LIAISON_ST87M01
+#include "st87m01.h"
+#include "identifiants_broker.h"   /* ST87_BROKER, ST87_UTILISATEUR, ST87_MDP : fichier local, jamais dans le dépôt */
+#endif
 
 /* ------------------------------------------------------------------ étalonnage de la mesure */
 #define ADC_VOLTS_PAR_POINT  (1.8f / 4096.0f)  /* référence de l'ADC du STM32N6 : 1,8 V */
@@ -135,6 +139,9 @@ static void afficher_jauge(int n)
 static void piloter(void)
 {
   if (minute_actuelle < 0) return;
+  /* confirmations de la minute retenues : une seule connexion, à la fin (10 déc : deux relais changés au
+     démarrage ouvraient deux connexions, et la ligne RELAIS affichée après la 1re était périmée) */
+  envoi_retenir(&envoi);
   uint8_t batterie_avant = pil.batterie;
   int premiere = (pil.minute < 0);
   uint32_t change = pilotage_evaluer(&pil, minute_actuelle);
@@ -175,6 +182,7 @@ static void piloter(void)
     snprintf(info, sizeof info, "JAUGE %02d%02d %d %% (%d/5)\r\n", hh, mm, bv_pourcent(&bv), n);
     envoyer_message(info);
   }
+  envoi_relacher(&envoi);                 /* connexion maintenant si une confirmation l'a demandée */
 }
 
 /* Message MQTT reçu sur nilm/maison/cmd/+ : planning de l'EMS ou ordre de Home Assistant.
@@ -187,6 +195,52 @@ void appli_message_recu(const char *topic, const char *message)
   snprintf(info, sizeof info, "RECU %s : %s\r\n", topic, r < 0 ? "REJETE" : RES[r]);
   envoyer_message(info);
   if (r == PILOTAGE_RECU_PLAN || r == PILOTAGE_RECU_ORDRE) piloter();
+}
+
+/* ------------------------------------------------------------------ COM1 (TIC) reçu par interruption
+ * Les octets du port du ST-LINK (USART1) arrivent dans un tampon circulaire, vidé par appli_pas(). Avant, la
+ * TIC était lue en scrutation : pendant une connexion du module (≈ 17 s, essai du 10 décembre), les trames
+ * étaient perdues. Une trame fait ~340 octets : 64 ko couvrent ~3 min, assez pour une connexion
+ * (MODULE_BUDGET_MS + 30 s). Après une connexion, la carte rattrape son retard avant d'en ouvrir une autre
+ * (COM1_RETARD_MAX) : deux connexions ratées de suite avaient fait déborder le tampon (10 déc). */
+#define COM1_TAMPON 65536u                        /* puissance de 2 ; ~3 min de trames TIC */
+static uint8_t com1_tampon[COM1_TAMPON];
+static volatile uint32_t com1_ecrit, com1_lu;
+volatile uint32_t nb_octets_perdus;               /* tampon plein (connexion très longue) */
+#define COM1_RETARD_MAX 1024u                     /* ~3 trames en attente : au-delà, pas de nouvelle connexion */
+
+void appli_octet_com1(uint8_t c)
+{
+  if (com1_ecrit - com1_lu < COM1_TAMPON) com1_tampon[com1_ecrit++ % COM1_TAMPON] = c;
+  else nb_octets_perdus++;
+}
+
+void USART1_IRQHandler(void)                      /* COM1 = USART1 (COM1_UART du BSP) */
+{
+  USART_TypeDef *u = hcom_uart[COM1].Instance;
+  while (u->ISR & USART_ISR_RXNE_RXFNE) appli_octet_com1((uint8_t)u->RDR);
+  if (u->ISR & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE | USART_ISR_PE))
+  {
+    u->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+    nb_erreurs_uart++;
+  }
+}
+
+static void com1_reception_demarrer(void)
+{
+  USART_TypeDef *u = hcom_uart[COM1].Instance;
+  u->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+  SET_BIT(u->CR1, USART_CR1_RXNEIE_RXFNEIE);
+  HAL_NVIC_SetPriority(USART1_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(USART1_IRQn);
+}
+
+static int com1_lire(uint8_t *c)
+{
+  if (com1_lu == com1_ecrit) return 0;
+  *c = com1_tampon[com1_lu % COM1_TAMPON];
+  com1_lu++;
+  return 1;
 }
 
 /* Essais sur PC : une ligne de texte hors trame TIC (« MQTT nilm/maison/cmd/plan 2101;R;... ») */
@@ -243,9 +297,10 @@ static void puissance_vers_nilm(int32_t minute, float puissance)
 }
 
 /* ------------------------------------------------------------------ liaison MQTT (envoi groupé)
- * Les trois fonctions appelées par envoi_groupe. Aujourd'hui : des lignes vers le PC ;
- * demain : le pilote du ST87M01 (partie B) n'a qu'à les remplacer (connexion TLS + MQTT, AT#MQTTPUB,
- * déconnexion). Chacune renvoie 0 si tout s'est bien passé. */
+ * Les trois fonctions appelées par envoi_groupe : des lignes vers le PC (LIAISON_ST87M01 0, essais sur PC),
+ * ou le pilote du ST87M01 (LIAISON_ST87M01 1 : connexion TLS + MQTT, AT#MQTTPUB, déconnexion). Chacune
+ * renvoie 0 si tout s'est bien passé. */
+#if !LIAISON_ST87M01
 static int liaison_ouvrir(void)
 {
   envoyer_message("CONNEXION ouverte\r\n");
@@ -269,11 +324,259 @@ static void liaison_fermer(uint16_t nb_publies)
 }
 
 static const envoi_liaison_t LIAISON = { liaison_ouvrir, liaison_publier, liaison_fermer };
+#else
+/* Module ST87M01 (pilote de la partie B, st87m01.c) sur USART3 : PD9 = D0 (RX), PD8 = D1 (TX), 115 200 bauds
+ * 8N1 (CubeMX, contexte FSBL). Écriture en scrutation, réception par interruption. */
+extern UART_HandleTypeDef huart3;
+static st87_t module;
+
+/* Réception du module par interruption (USART3) dans un tampon circulaire, comme la TIC : en scrutation, des
+   caractères se perdaient quand le module parlait pendant que la carte envoyait une commande (« ROR: 2153 »,
+   essai du 10 décembre). */
+#define MODULE_TAMPON 2048u
+static uint8_t module_tampon[MODULE_TAMPON];
+static volatile uint32_t module_ecrit, module_lu;
+
+void USART3_IRQHandler(void)
+{
+  USART_TypeDef *u = huart3.Instance;
+  while (u->ISR & USART_ISR_RXNE_RXFNE)
+  {
+    uint8_t c = (uint8_t)u->RDR;
+    if (module_ecrit - module_lu < MODULE_TAMPON) module_tampon[module_ecrit++ % MODULE_TAMPON] = c;
+  }
+  if (u->ISR & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE | USART_ISR_PE))
+    u->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+}
+
+static void module_reception_demarrer(void)
+{
+  USART_TypeDef *u = huart3.Instance;
+  u->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+  SET_BIT(u->CR1, USART_CR1_RXNEIE_RXFNEIE);
+  HAL_NVIC_SetPriority(USART3_IRQn, 4, 0);
+  HAL_NVIC_EnableIRQ(USART3_IRQn);
+}
+
+static int module_octet(uint8_t *c)
+{
+  if (module_lu == module_ecrit) return 0;
+  *c = module_tampon[module_lu % MODULE_TAMPON];
+  module_lu++;
+  return 1;
+}
+
+/* Durée maximale d'une connexion (MODULE_BUDGET_MS) : au-delà, les commandes échouent tout de suite. Sans
+   cette limite, une reprise a bloqué la carte ~10 min le 10 décembre (pings de 120 s, relances radio). */
+static uint32_t module_echeance;                  /* 0 : pas de limite en cours */
+
+static uint32_t module_borner(uint32_t ms)
+{
+  if (module_echeance == 0) return ms;
+  int32_t reste = (int32_t)(module_echeance - HAL_GetTick());
+  if (reste <= 0) return 0;
+  return ms < (uint32_t)reste ? ms : (uint32_t)reste;
+}
+
+static int module_ecrire(const char *t)
+{
+  if (module_echeance && module_borner(1) == 0) return -1;
+  return HAL_UART_Transmit(&huart3, (uint8_t *)t, (uint16_t)strlen(t), 1000) == HAL_OK ? 0 : -1;
+}
+
+/* Une ligne du module, sans \r\n : 1 si une ligne est lue, 0 si le délai est écoulé. */
+static int module_lire_ligne(char *l, size_t taille, uint32_t delai_ms)
+{
+  size_t n = 0;
+  uint32_t t0 = HAL_GetTick();
+  delai_ms = module_borner(delai_ms);
+  for (;;)
+  {
+    uint8_t c;
+    if (module_octet(&c))
+    {
+      if (c == '\n') { l[n] = 0; return 1; }
+      if (c != '\r' && n < taille - 1) l[n++] = (char)c;
+    }
+    else if (HAL_GetTick() - t0 >= delai_ms) return 0;
+  }
+}
+
+static uint32_t module_maintenant(void) { return HAL_GetTick(); }
+static void module_attendre(uint32_t ms) { HAL_Delay(module_borner(ms)); }
+
+#if JOURNAL_ST87M01
+/* Échanges AT gardés en mémoire pendant la connexion, puis écrits sur COM1 par journal_vider() : écrire
+   directement à 9 600 bauds bloquerait la carte ~50 ms par ligne, et les réponses du module (115 200 bauds)
+   seraient perdues pendant ce temps (essai du 10 décembre : OK de AT#SOCKETCREATE perdu). */
+static char journal[8192];
+static size_t journal_n;
+
+static void module_journal(const char *texte)
+{
+  size_t reste = sizeof journal - journal_n;
+  if (reste <= 1) return;
+  int n = snprintf(journal + journal_n, reste, "ST87 %.80s\r\n", texte);
+  if (n > 0) journal_n += ((size_t)n < reste) ? (size_t)n : reste - 1;
+}
+
+static void journal_vider(void)
+{
+  if (journal_n == 0) return;
+  HAL_UART_Transmit(&hcom_uart[COM1], (uint8_t *)journal, (uint16_t)journal_n, (uint32_t)(2 * journal_n + 100));
+  journal_n = 0;
+}
+#define MODULE_JOURNAL module_journal
+#else
+static void journal_vider(void) {}
+#define MODULE_JOURNAL NULL
+#endif
+
+/* Début et fin de chaque connexion de l'envoi groupé, écrits sur COM1 hors des échanges avec le module. */
+static uint32_t module_debut;
+
+static uint8_t module_publication_ratee;
+static uint32_t perdus_signales;
+
+static void module_fin(const char *etat)
+{
+  char l[112];
+  snprintf(l, sizeof l, "ST87 connexion %s en %lu ms\r\n", etat, (unsigned long)(HAL_GetTick() - module_debut));
+  module_echeance = 0;
+  journal_vider();
+  envoyer_message(l);
+  uint32_t perdus = nb_octets_perdus;
+  if (perdus != perdus_signales)          /* tampon de la TIC plein pendant la connexion */
+  {
+    snprintf(l, sizeof l, "TIC %lu octets perdus (tampon plein)\r\n", (unsigned long)(perdus - perdus_signales));
+    perdus_signales = perdus;
+    envoyer_message(l);
+  }
+}
+
+static int module_ouvrir(void)
+{
+  envoyer_message("ST87 connexion...\r\n");
+  module_publication_ratee = 0;
+  module_debut = HAL_GetTick();
+  module_echeance = module_debut + MODULE_BUDGET_MS;
+  if (module_echeance == 0) module_echeance = 1;
+  int r = st87_ouvrir();
+  if (r != 0) module_fin(module_borner(1) ? "ratee" : "abandonnee (duree max)");
+  return r;
+}
+
+static void module_fermer(uint16_t nb_publies)
+{
+  module_echeance = HAL_GetTick() + 30000;        /* le temps de AT#MQTTDISC, même après la limite */
+  if (module_echeance == 0) module_echeance = 1;
+  st87_fermer(nb_publies);
+  char etat[64];
+  if (module_publication_ratee)            /* la file reste pour la connexion suivante */
+    snprintf(etat, sizeof etat, "publication en echec (%u publies, %u en attente)", (unsigned)nb_publies,
+             (unsigned)(envoi.nb + envoi.etat_a_publier));
+  else
+    snprintf(etat, sizeof etat, "ok (%u messages)", (unsigned)nb_publies);
+  module_fin(etat);
+}
+
+static int module_publier(const char *topic, const char *message)
+{
+  int r = st87_publier(topic, message);
+  if (r != 0) module_publication_ratee = 1;
+  return r;
+}
+
+#if ESSAI_ST87M01 >= 1
+/* Lit tout ce que le module envoie pendant duree_ms ; les fins de ligne deviennent « | ». */
+static size_t module_lire_tout(char *rep, size_t taille, uint32_t duree_ms)
+{
+  size_t n = 0;
+  uint32_t t0 = HAL_GetTick();
+  while (HAL_GetTick() - t0 < duree_ms)
+  {
+    uint8_t c;
+    if (module_octet(&c) && n < taille - 1)
+    {
+      if (c >= ' ') rep[n++] = (char)c;
+      else if (c == '\n' && n > 0 && rep[n - 1] != '|') rep[n++] = '|';
+    }
+  }
+  rep[n] = 0;
+  return n;
+}
+
+/* Un essai : réveil éventuel (envoyé, puis réponse jetée), commande, réponse sur COM1. */
+static void essai_une(const char *nom, const char *reveil, const char *cmd)
+{
+  char rep[64], ligne[96];
+  if (reveil) { module_ecrire(reveil); module_lire_tout(rep, sizeof rep, 200); }
+  module_ecrire(cmd);
+  size_t n = module_lire_tout(rep, sizeof rep, 1000);
+  snprintf(ligne, sizeof ligne, "ESSAI %s : %s\r\n", nom, n ? rep : "(rien)");
+  envoyer_message(ligne);
+}
+
+/* Essai 1 : le module répond-il (fils D0/D1, interrupteur SW300, cavalier J201), et que reçoit-il ? A : AT seul ;
+   B : deux AT collés ; C à E : un \r de réveil, 200 ms, puis la commande. Si A échoue et B/C passent, le module
+   perd le 1er caractère au réveil. */
+static void essai_at(void)
+{
+  char rep[64];
+  module_lire_tout(rep, sizeof rep, 300);           /* vide ce que le module a envoyé avant */
+  essai_une("A", NULL, "AT\r");
+  essai_une("B", NULL, "AT\rAT\r");
+  essai_une("C", "\r", "AT\r");
+  essai_une("D", "\r", "ATI\r");
+  essai_une("E", "\r", "AT#SLEEPMODE?\r");
+}
+#endif
+
+#if ESSAI_ST87M01 >= 2
+/* Essai 2 : un cycle complet comme en fonctionnement normal, sur un topic autorisé par l'ACL du broker. */
+static void essai_tls(void)
+{
+  char ligne[64];
+  uint32_t t0 = HAL_GetTick();
+  envoyer_message("ESSAI TLS : connexion...\r\n");
+  int r = st87_ouvrir();
+  if (r == 0)
+  {
+    r = st87_publier("nilm/maison/dispo", "online");
+    st87_fermer(r == 0 ? 1 : 0);
+  }
+  journal_vider();
+  snprintf(ligne, sizeof ligne, "ESSAI TLS : %s en %lu ms\r\n", r == 0 ? "ok" : "echec",
+           (unsigned long)(HAL_GetTick() - t0));
+  envoyer_message(ligne);
+}
+#endif
+#endif /* LIAISON_ST87M01 */
 
 /* ------------------------------------------------------------------ interface */
 void appli_init(void)
 {
+#if LIAISON_ST87M01
+  {
+    static const envoi_liaison_t liaison_module = { module_ouvrir, module_publier, module_fermer };
+    st87_config_t cfg;
+    st87_config_defaut(&cfg);               /* 8884, TLS profil 2, topics plan / chauffe_eau / chauffage */
+    cfg.broker = ST87_BROKER;
+    cfg.utilisateur = ST87_UTILISATEUR;
+    cfg.mdp = ST87_MDP;
+    cfg.reprises = 1;                       /* une reprise au plus par connexion (2 par défaut) */
+    cfg.relances_reseau = 1;                /* une relance de la radio au plus (2) */
+    cfg.attente_attache_ms = 60000;         /* l'attache continue dans le module au-delà (180 s) */
+    cfg.attente_reseau_ms = 10000;          /* (30 s) */
+    cfg.attente_ping_s = 20;                /* (120 s) */
+    const st87_es_t es = { module_ecrire, module_lire_ligne, module_maintenant, module_attendre,
+                           appli_message_recu, MODULE_JOURNAL };
+    st87_init(&module, &es, &cfg);
+    envoi_init(&envoi, &liaison_module);
+  }
+#else
   envoi_init(&envoi, &LIAISON);
+#endif
   envoi_cadence(&envoi, MESURES_PAR_CONNEXION);
   tic_init(&tic);
   mesure_init(&mes, 4000, K_V, K_I, 60);
@@ -291,6 +594,16 @@ void appli_init(void)
     envoyer_message(l);
   }
   minute_vi = nilm_minute_horodate(DEPART_HORODATE);
+  com1_reception_demarrer();               /* TIC par interruption (USART1) */
+#if LIAISON_ST87M01
+  module_reception_demarrer();             /* module par interruption (USART3) */
+#endif
+#if LIAISON_ST87M01 && ESSAI_ST87M01 >= 1
+  essai_at();
+#endif
+#if LIAISON_ST87M01 && ESSAI_ST87M01 >= 2
+  essai_tls();
+#endif
 }
 
 /* Interruption de l'ADC : un couple (tension, courant) toutes les 250 µs. */
@@ -318,20 +631,23 @@ static void trame_tic_valide(void)
 
 void appli_pas(void)
 {
+#if LIAISON_ST87M01
+  journal_vider();                         /* échanges AT de la dernière connexion */
+#endif
+  /* En retard sur la TIC (après une longue connexion) : les messages attendent en file que la carte ait
+     rattrapé, puis partent dans une seule connexion. */
+  static uint8_t retard_tic;
+  if (!retard_tic && com1_ecrit - com1_lu > COM1_RETARD_MAX)
+  {
+    retard_tic = 1;
+    envoi_retenir(&envoi);
+  }
   uint8_t octet;
-  HAL_StatusTypeDef st = HAL_UART_Receive(&hcom_uart[COM1], &octet, 1, 5);
-  if (st == HAL_OK)
+  for (int n = 0; n < 32 && com1_lire(&octet); n++)   /* 32 octets au plus par pas : piloter() suit */
   {
     nb_octets_recus++;
     if (tic_octet(&tic, octet) == TIC_TRAME_OK) trame_tic_valide();
     octet_ligne(octet);
-  }
-  else if (st == HAL_ERROR)
-  {
-    nb_erreurs_uart++;
-    __HAL_UART_CLEAR_FLAG(&hcom_uart[COM1], UART_CLEAR_PEF | UART_CLEAR_FEF | UART_CLEAR_NEF | UART_CLEAR_OREF);
-    hcom_uart[COM1].ErrorCode = HAL_UART_ERROR_NONE;
-    hcom_uart[COM1].RxState = HAL_UART_STATE_READY;
   }
 
 #if SOURCE_PUISSANCE == SOURCE_VI
@@ -360,4 +676,10 @@ void appli_pas(void)
 #endif
 
   if (minute_actuelle >= 0 && minute_actuelle != minute_pilotee) piloter();   /* une fois par minute */
+
+  if (retard_tic && com1_ecrit - com1_lu <= COM1_RETARD_MAX)
+  {
+    retard_tic = 0;
+    envoi_relacher(&envoi);                /* retard rattrapé : connexion si un message l'a demandée */
+  }
 }

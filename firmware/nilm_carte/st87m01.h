@@ -70,6 +70,7 @@ typedef struct {
     uint32_t    attente_reset_ms;      /* pause après AT#RESET=1 (15000) */
     uint8_t     relances_reseau;       /* relances AT+CFUN au plus (2) */
     uint8_t     reprises;              /* reprises au plus d'une ouverture ratée (2) */
+    uint8_t     attente_ping_s;        /* délai du ping de vérification, en s (120) */
 } st87_config_t;
 
 typedef struct {   /* pour le suivi sur la carte (affichés avec les autres compteurs) */
@@ -88,7 +89,10 @@ typedef struct {
     uint8_t       pret;          /* connexion de données vérifiée depuis le démarrage */
     uint8_t       connecte;      /* connexion MQTT ouverte */
     uint8_t       echec_tcp;     /* #TCPSENDFAIL vu pendant la dernière commande */
+    uint8_t       pile_bloquee;  /* publication ratée : AT#RESET=1 avant la prochaine connexion */
+    uint8_t       broker_injoignable;  /* ouverture abandonnée alors qu'Internet répond (2152 du 10 déc.) */
     int           derniere_erreur;   /* code de +CME ERROR, 0 si aucun */
+    int           erreur_connexion;  /* code de la dernière connexion au broker ratée */
     st87_recu_t   recus[ST87_RECUS_MAX];
     uint8_t       nb_recus;
     char          ligne[ST87_LIGNE_MAX];

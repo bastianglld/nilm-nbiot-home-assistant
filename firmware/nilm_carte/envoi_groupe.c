@@ -130,8 +130,24 @@ static int ajouter(envoi_groupe_t *e, const char *topic, const char *message, ui
     e->nb++;
     compter(e, m, +1);
     /* connexion si un message urgent attend, ou assez de mesures ; nouvel essai à chaque ajout si échec */
-    if (e->nb_urgents > 0 || e->nb_mesures >= e->mesures_par_connexion) envoi_vider(e);
+    if (e->nb_urgents > 0 || e->nb_mesures >= e->mesures_par_connexion) {
+        if (e->retenues > 0) e->connexion_demandee = 1;   /* ouverte par envoi_relacher() */
+        else envoi_vider(e);
+    }
     return ENVOI_OK;
+}
+
+void envoi_retenir(envoi_groupe_t *e)
+{
+    if (e->retenues < UINT8_MAX) e->retenues++;
+}
+
+int envoi_relacher(envoi_groupe_t *e)
+{
+    if (e->retenues > 0) e->retenues--;
+    if (e->retenues > 0 || !e->connexion_demandee) return 0;
+    e->connexion_demandee = 0;
+    return envoi_vider(e);
 }
 
 int envoi_mesure(envoi_groupe_t *e, const char *topic, const char *message)
